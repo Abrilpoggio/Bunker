@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BUNKER BAR — Tragos &amp; Tapas</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- START SCREEN -->
+  <div id="start-screen" class="overlay-screen">
+    <div class="start-card">
+      <div class="papa-logo-badge">★ PAPA'S STYLE BAR ★</div>
+      <div class="neon-sign">BUNKER BAR</div>
+      <p class="subtitle">Tragos, frituras y caos bajo tierra</p>
+      <div class="start-features">
+        <span>📋 Anota comandas visuales y cuélgalas en la cuerda</span>
+        <span>🍸 Sirve desde dispensadores ópticos y agita en coctelera</span>
+        <span>🍟 Arrastra snacks a la freidora con reloj de precisión</span>
+      </div>
+      <button id="btn-start-game" class="btn-primary btn-lg">¡ABRIR EL BAR!</button>
+    </div>
+  </div>
+
+  <!-- MAIN GAME SHELL -->
+  <div id="app" class="hidden">
+    <!-- TOP CLOTHESLINE BAR -->
+    <header class="papa-top-bar">
+      <div class="hud-left">
+        <div class="brand-badge">BUNKER BAR</div>
+        <div class="stat-pill">📅 Día <span id="hud-day">1</span></div>
+        <div class="stat-pill money">💵 $<span id="hud-money">0</span></div>
+        <div class="stat-pill">👥 <span id="hud-customers">0/5</span></div>
+        <button id="btn-recipes" class="btn-secondary btn-sm">📖 Recetario</button>
+        <button id="btn-mute" class="btn-secondary btn-sm" title="Sonido">🔊</button>
+      </div>
+
+      <div id="ticket-rail-wire" class="ticket-rail-wire" aria-label="Tendedero de comandas">
+        <div class="wire-line" aria-hidden="true"></div>
+        <div id="ticket-list" class="ticket-list">
+          <div class="empty-rail-hint">Toma un pedido en la Barra para colgar el ticket...</div>
+        </div>
+      </div>
+    </header>
+
+    <!-- MAIN STAGE: COUNTER VIEWPORT + BIG ACTIVE VISUAL TICKET -->
+    <main class="papa-stage">
+      <div class="counter-viewport">
+
+        <!-- STATION 1: ORDER COUNTER -->
+        <section id="station-order" class="station active">
+          <div class="bar-scene">
+            <div class="bar-backdrop" aria-hidden="true">
+              <div class="bar-lamps">
+                <div class="lamp"></div>
+                <div class="lamp"></div>
+                <div class="lamp"></div>
+              </div>
+              <div class="wall-neon">OPEN • BUNKER</div>
+              <div class="entrance-door">
+                <div class="door-glass"></div>
+                <div class="door-knob"></div>
+              </div>
+              <div class="shelf-row">
+                <span class="shelf-bottle b1"></span>
+                <span class="shelf-bottle b2"></span>
+                <span class="shelf-bottle b3"></span>
+                <span class="shelf-bottle b4"></span>
+                <span class="shelf-bottle b5"></span>
+                <span class="shelf-bottle b6"></span>
+              </div>
+            </div>
+
+            <div class="order-floor">
+              <div id="bartender-slot" class="bartender-slot"></div>
+              <div id="customer-slots" class="customer-slots"></div>
+            </div>
+
+            <div class="wood-counter">
+              <div class="cash-register">🧾 CAJA</div>
+              <div class="tap-tower">🍺🍺</div>
+              <div class="counter-mat">BUNKER BAR</div>
+              <div class="counter-decor">🥜 🍋</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- STATION 2: OPTIC DRINK DISPENSER MACHINE -->
+        <section id="station-drink" class="station">
+          <div class="drink-machine-shell">
+            <div class="optic-rail-wrap">
+              <div id="liquid-picker" class="optic-rack"></div>
+              <div id="pour-star-meter" class="pour-star-meter">
+                <span class="meter-label">LLENADO ★</span>
+                <div class="meter-track">
+                  <div class="meter-star-mark">★</div>
+                  <div id="pour-star-fill" class="meter-fill" style="width: 0%;"></div>
+                </div>
+                <span id="pour-pct-label" class="meter-pct">0%</span>
+              </div>
+            </div>
+
+            <div class="drink-counter-body">
+              <div class="left-glass-mat">
+                <div class="machine-tag">VASOS &amp; HIELO</div>
+                <div id="glass-picker" class="glass-mat-grid"></div>
+                <button id="btn-add-ice" class="btn-secondary btn-sm">🧊 Chute de Hielo</button>
+                <span id="ice-status" class="status-tag">Sin hielo</span>
+              </div>
+
+              <div class="center-pour-rail">
+                <div class="nozzle-head" aria-hidden="true">▼</div>
+                <div id="pour-stream" class="pour-stream"></div>
+                <div id="drink-preview-wrap" class="preview-stage"></div>
+                <div id="drink-layers-summary" class="layers-summary">Elige un vaso ⬅</div>
+                <button id="btn-trash-drink" class="btn-danger btn-sm">🗑️ Vaciar</button>
+              </div>
+
+              <div class="right-shaker-unit">
+                <div class="machine-tag">COCTELERA</div>
+                <div id="shaker-machine" class="shaker-machine">🍸</div>
+                <div class="meter-track">
+                  <div class="meter-sweetspot" style="left: 55%; width: 30%;">★</div>
+                  <div id="shake-fill" class="meter-fill" style="width: 0%;"></div>
+                </div>
+                <button id="btn-shake" class="btn-accent btn-sm">⚡ Agitar (Mantener)</button>
+                <span id="shake-status" class="status-tag">Sin agitar</span>
+                <button id="btn-send-drink" class="btn-conveyor">➡ A ARMAR</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- STATION 3: DEEP FRYER COUNTER -->
+        <section id="station-cook" class="station">
+          <div class="fryer-counter-shell">
+            <div class="gastro-bins-bar">
+              <div class="machine-tag">ARRASTRA O HAZ CLIC PARA FREÍR</div>
+              <div id="snack-picker" class="gastro-bins"></div>
+            </div>
+
+            <div class="fryer-slots">
+              <div class="fryer-slot" id="fryer-0" data-fryer="0">
+                <div class="fryer-top-row">
+                  <span class="fryer-title">FREIDORA #1</span>
+                  <div id="fryer-clock-0" class="fryer-clock"></div>
+                </div>
+                <div class="fryer-oil-vat">
+                  <div class="fryer-visual" id="fryer-visual-0">Vacía</div>
+                </div>
+                <div class="fryer-state" id="fryer-state-0">Lista</div>
+                <div class="action-row">
+                  <button class="btn-primary btn-sm" id="fryer-pull-0" disabled>🍽️ Sacar Canasta</button>
+                  <button class="btn-danger btn-sm" id="fryer-trash-0" disabled>🗑️</button>
+                </div>
+              </div>
+
+              <div class="fryer-slot" id="fryer-1" data-fryer="1">
+                <div class="fryer-top-row">
+                  <span class="fryer-title">FREIDORA #2</span>
+                  <div id="fryer-clock-1" class="fryer-clock"></div>
+                </div>
+                <div class="fryer-oil-vat">
+                  <div class="fryer-visual" id="fryer-visual-1">Vacía</div>
+                </div>
+                <div class="fryer-state" id="fryer-state-1">Lista</div>
+                <div class="action-row">
+                  <button class="btn-primary btn-sm" id="fryer-pull-1" disabled>🍽️ Sacar Canasta</button>
+                  <button class="btn-danger btn-sm" id="fryer-trash-1" disabled>🗑️</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- STATION 4: BUILD & TICKET SPIKE COUNTER -->
+        <section id="station-serve" class="station">
+          <div class="build-counter-shell">
+            <div class="overhead-rack">
+              <div class="rack-group">
+                <div class="machine-tag">SALSAS (CAYENDO SOBRE SNACK)</div>
+                <div id="sauce-picker" class="bottle-rack"></div>
+              </div>
+              <div class="rack-group">
+                <div class="machine-tag">DECORACIÓN DEL TRAGO</div>
+                <div id="garnish-picker" class="bowl-rack"></div>
+              </div>
+            </div>
+
+            <div class="build-table-area">
+              <div class="tray-stage-wrap">
+                <div id="topping-drop-fx" class="topping-drop-fx"></div>
+                <div class="tray-board">
+                  <div class="tray-item">
+                    <div class="tray-label">TRAGO</div>
+                    <div id="tray-drink-preview" class="tray-preview">Sin trago</div>
+                  </div>
+                  <div class="tray-item">
+                    <div class="tray-label">SNACK</div>
+                    <div id="tray-snack-preview" class="tray-preview">Sin snack</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="spike-column">
+                <div id="ticket-spike-dropzone" class="ticket-spike-dropzone" title="Arrastra el papelito aquí o haz clic para servir">
+                  <div class="spike-needle"></div>
+                  <div class="spike-base">📌 PINCHA EL<br/>TICKET AQUÍ</div>
+                </div>
+                <select id="serve-ticket-select" class="spike-select"></select>
+                <button id="btn-serve-combo" class="btn-primary" disabled>🔔 ¡SERVIR!</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- RIGHT FLOATING ACTIVE VISUAL TICKET -->
+      <aside class="big-ticket-holder" id="big-ticket-holder">
+        <div class="metal-clip" aria-hidden="true"></div>
+        <div id="inspector-content" class="inspector-empty" draggable="true">
+          <div class="empty-ticket-hint">📋<br/>Toma un pedido o arrastra un ticket de la cuerda</div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- BOTTOM PAPA'S ARCADE STATION DOCK -->
+    <nav class="papa-bottom-dock" aria-label="Estaciones">
+      <button class="tab-btn station-order active" data-station="order">
+        <span class="dock-icon">🪑</span>
+        <span>PEDIDOS</span>
+        <span class="tab-badge hidden" id="badge-order">!</span>
+      </button>
+      <button class="tab-btn station-drink" data-station="drink">
+        <span class="dock-icon">🍸</span>
+        <span>TRAGOS</span>
+        <span class="tab-badge hidden" id="badge-drink">✓</span>
+      </button>
+      <button class="tab-btn station-cook" data-station="cook">
+        <span class="dock-icon">🍟</span>
+        <span>FREIDORA</span>
+        <span class="tab-badge hidden" id="badge-cook">🔥</span>
+      </button>
+      <button class="tab-btn station-serve" data-station="serve">
+        <span class="dock-icon">🍋</span>
+        <span>ARMAR</span>
+        <span class="tab-badge hidden" id="badge-serve">✓</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- CUSTOMER JUDGING & TIP JAR OVERLAY -->
+  <div id="modal-eval" class="modal-backdrop hidden">
+    <div class="modal-card eval-papa-card">
+      <div class="eval-stage-top">
+        <div id="eval-avatar" class="eval-avatar"></div>
+        <div id="eval-tray-preview" class="eval-tray-preview"></div>
+      </div>
+      <h2 id="eval-title">Evaluando pedido...</h2>
+      <p id="eval-quote" class="eval-quote">💭 ...</p>
+      <div class="eval-bottom-row">
+        <div class="eval-breakdown" id="eval-breakdown"></div>
+        <div class="eval-jar-box">
+          <div id="eval-tip-jar"></div>
+          <div class="eval-total-col">
+            <span>TOTAL: <strong id="eval-score">--%</strong></span>
+            <span class="money">PROPINA: <strong id="eval-tip">+$0</strong></span>
+          </div>
+        </div>
+      </div>
+      <button id="btn-close-eval" class="btn-primary">Continuar ➡</button>
+    </div>
+  </div>
+
+  <!-- RECIPE BOOK MODAL -->
+  <div id="modal-recipes" class="modal-backdrop hidden">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2>📖 Recetario de Bunker Bar</h2>
+        <button id="btn-close-recipes" class="btn-secondary btn-sm">✕</button>
+      </div>
+      <div id="recipe-book-list" class="recipe-book-grid"></div>
+    </div>
+  </div>
+
+  <!-- END OF DAY & BUNKER SHOP MODAL -->
+  <div id="modal-day-end" class="modal-backdrop hidden">
+    <div class="modal-card modal-wide">
+      <h2>🌙 Fin del Día <span id="end-day-num">1</span></h2>
+      <p id="end-day-summary"></p>
+      <h3>🛠️ Mejoras del Bunker</h3>
+      <div id="shop-list" class="shop-grid"></div>
+      <button id="btn-next-day" class="btn-primary btn-lg">☀️ Empezar Siguiente Día</button>
+    </div>
+  </div>
+
+  <script src="js/data.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/svg.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
