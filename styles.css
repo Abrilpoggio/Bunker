@@ -1773,3 +1773,14 @@ button:disabled {
   height: 100%;
   display: block;
 }
+
+/* ---- Tragos Canvas full-bleed ---- */
+#station-drink.theme-blue {
+  padding: 0;
+}
+.drink-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: pointer;
+}

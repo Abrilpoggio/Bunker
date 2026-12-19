@@ -49,55 +49,9 @@
           <canvas id="order-canvas" class="order-canvas"></canvas>
         </section>
 
-        <!-- ESTACIÓN 2: TRAGOS -->
+        <!-- ESTACIÓN 2: TRAGOS (CANVAS PAPA'S) -->
         <section id="station-drink" class="station theme-blue">
-          <div class="jar-shelf">
-            <div class="shelf-title">DESPENSA · mantén presionado un tarro para servir</div>
-            <div id="liquid-picker" class="jar-rack"></div>
-          </div>
-          <div class="drink-work">
-            <div class="glass-column panel-dark">
-              <div class="machine-tag">VASOS</div>
-              <div id="glass-picker" class="glass-mat-grid"></div>
-              <button id="btn-add-ice" class="btn-secondary btn-sm">🧊 Hielo</button>
-              <span id="ice-status" class="status-tag">Sin hielo</span>
-            </div>
-
-            <div class="pour-zone">
-              <div class="gauge-wrap">
-                <div class="machine-tag">NIVEL</div>
-                <div class="pour-gauge">
-                  <div id="gauge-ticks" class="gauge-ticks"></div>
-                  <div id="pour-star-fill" class="gauge-fill" style="height:0%"></div>
-                </div>
-                <span id="pour-pct-label" class="meter-pct">0%</span>
-              </div>
-              <div class="pour-center">
-                <div class="nozzle-head" aria-hidden="true">▼</div>
-                <div id="pour-stream" class="pour-stream"></div>
-                <div id="drink-preview-wrap" class="preview-stage"></div>
-                <div id="drink-layers-summary" class="layers-summary">Elige un vaso ⬅</div>
-              </div>
-            </div>
-
-            <div class="shaker-column panel-dark">
-              <div class="machine-tag">COCTELERA</div>
-              <div id="shaker-machine" class="shaker-machine">🍸</div>
-              <div id="shaker-lock" class="shaker-lock hidden">🔒 Se desbloquea más adelante</div>
-              <div id="shaker-controls" class="shaker-controls">
-                <div class="meter-track">
-                  <div class="meter-sweetspot" style="left: 55%; width: 30%;">★</div>
-                  <div id="shake-fill" class="meter-fill" style="width: 0%;"></div>
-                </div>
-                <button id="btn-shake" class="btn-accent btn-sm">⚡ Agitar (mantener)</button>
-                <span id="shake-status" class="status-tag">Sin agitar</span>
-              </div>
-              <div class="action-row">
-                <button id="btn-trash-drink" class="trash-btn" title="Tirar">✖</button>
-                <button id="btn-send-drink" class="btn-conveyor">✔ A ARMAR</button>
-              </div>
-            </div>
-          </div>
+          <canvas id="drink-canvas" class="drink-canvas"></canvas>
         </section>
 
         <!-- ESTACIÓN 3: FREIDORA (CANVAS PAPA'S) -->
@@ -200,6 +154,7 @@
   <script src="js/audio.js"></script>
   <script src="js/svg.js"></script>
   <script src="js/order-canvas.js"></script>
+  <script src="js/drink-canvas.js"></script>
   <script src="js/fryer.js"></script>
   <script src="js/game.js"></script>
 </body>

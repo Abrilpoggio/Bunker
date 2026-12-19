@@ -4,6 +4,7 @@
   const AUDIO = window.BUNKER_AUDIO;
   const SVG = window.BUNKER_SVG;
   const ORDER = window.BUNKER_ORDER;
+  const DRINK = window.BUNKER_DRINK;
   const FRYER = window.BUNKER_FRYER;
 
   const state = {
@@ -27,13 +28,9 @@
     writingTicket: null,
     writingStep: 0,
 
-    drinkDraft: { glass: null, ice: false, layers: [], shakePct: 0 },
-
     tray: { drink: null, snack: null }
   };
 
-  let pourInterval = null;
-  let shakeInterval = null;
   let orderTimeouts = [];
   let evalTimeout = null;
   let lastFrame = performance.now();
@@ -85,7 +82,21 @@
       startDay(state.day + 1);
     });
 
-    setupDrinkControls();
+    DRINK.init($('drink-canvas'), {
+      getUnlocked: () => ({
+        glasses: new Set(DATA.glasses.filter((g) => U('glasses', g.id)).map((g) => g.id)),
+        liquids: new Set(DATA.liquids.filter((l) => U('liquids', l.id)).map((l) => l.id)),
+        shaker: U('feature', 'shaker')
+      }),
+      getActiveTicket: () => state.tickets.find((x) => x.id === state.selectedTicketId) || null,
+      onSendDrink: (drinkData) => {
+        state.tray.drink = drinkData;
+        AUDIO.ding();
+        renderServeTray();
+        updateHUD();
+        switchStation('serve');
+      }
+    });
     FRYER.init($('fryer-canvas'), {
       getUnlockedSnacks: () => new Set(DATA.snacks.filter((s) => U('snacks', s.id)).map((s) => s.id)),
       getSpeedMultiplier: () => (state.upgrades.has('fast_fryer') ? 0.75 : 1),
@@ -110,6 +121,7 @@
     document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.station === station));
     document.querySelectorAll('.station').forEach((s) => s.classList.toggle('active', s.id === `station-${station}`));
     if (station === 'order') ORDER.render();
+    if (station === 'drink') DRINK.render();
     if (station === 'cook') FRYER.render();
   }
 
@@ -130,7 +142,7 @@
     state.spawnTimer = 1.5;
     state.running = true;
 
-    resetDrinkDraft();
+    DRINK.reset();
     state.tray = { drink: null, snack: null };
     FRYER.resetAll();
 
@@ -175,13 +187,7 @@
   // PICKERS (solo lo desbloqueado está activo)
   // ========================
   function renderAllPickers() {
-    renderGlassPicker();
-    renderLiquidRack();
     renderServePickers();
-    const hasShaker = U('feature', 'shaker');
-    document.querySelector('.shaker-column').classList.toggle('locked', !hasShaker);
-    $('shaker-lock').classList.toggle('hidden', hasShaker);
-    $('shaker-lock').textContent = `🔒 Se desbloquea el día ${DATA.features.shaker}`;
   }
 
   // ========================
@@ -384,180 +390,11 @@
         box.innerHTML = SVG.renderVisualTicket(t, 4);
       }
     }
-    renderGaugeTicks();
   }
 
   // ========================
-  // ESTACIÓN 2: TRAGOS
+  // ESTACIÓN 2: TRAGOS (js/drink-canvas.js)
   // ========================
-  function renderGlassPicker() {
-    const gp = $('glass-picker');
-    gp.innerHTML = DATA.glasses.map((g) => {
-      const ok = U('glasses', g.id);
-      return `
-        <button class="pick-btn ${ok ? '' : 'locked'}" data-glass="${g.id}" ${ok ? '' : 'disabled'}>
-          ${SVG.renderGlassIcon(g.id)}
-          <span>${ok ? g.name : '🔒 Día ' + g.unlock}</span>
-        </button>`;
-    }).join('');
-    gp.querySelectorAll('[data-glass]:not([disabled])').forEach((b) => {
-      b.addEventListener('click', () => {
-        state.drinkDraft.glass = b.dataset.glass;
-        AUDIO.clink();
-        renderDrinkDraft();
-      });
-    });
-  }
-
-  function stopPour() {
-    clearInterval(pourInterval);
-    document.querySelectorAll('.jar-btn').forEach((b) => b.classList.remove('pouring'));
-    const stream = $('pour-stream');
-    if (stream) stream.classList.remove('active');
-  }
-
-  function renderLiquidRack() {
-    const lp = $('liquid-picker');
-    lp.innerHTML = DATA.liquids.map((l) => {
-      const ok = U('liquids', l.id);
-      return `
-        <button class="jar-btn ${ok ? '' : 'locked'}" data-liquid="${l.id}" data-color="${l.color}" ${ok ? '' : 'disabled'}>
-          ${SVG.renderJar(l, !ok, l.unlock)}
-          <span>${ok ? l.name.split(' ')[0] : '???'}</span>
-        </button>`;
-    }).join('');
-
-    lp.querySelectorAll('[data-liquid]:not([disabled])').forEach((b) => {
-      const startPour = () => {
-        if (!state.drinkDraft.glass) return;
-        b.classList.add('pouring');
-        const stream = $('pour-stream');
-        stream.style.background = b.dataset.color;
-        stream.classList.add('active');
-        pourLiquid(b.dataset.liquid);
-        clearInterval(pourInterval);
-        pourInterval = setInterval(() => pourLiquid(b.dataset.liquid), 100);
-      };
-      b.addEventListener('mousedown', startPour);
-      b.addEventListener('touchstart', (e) => { e.preventDefault(); startPour(); });
-    });
-  }
-
-  function setupDrinkControls() {
-    window.addEventListener('mouseup', stopPour);
-    window.addEventListener('touchend', stopPour);
-
-    $('btn-add-ice').addEventListener('click', () => {
-      if (!state.drinkDraft.glass) return;
-      state.drinkDraft.ice = !state.drinkDraft.ice;
-      AUDIO.clink();
-      renderDrinkDraft();
-    });
-
-    const shakerEl = $('shaker-machine');
-    const doShake = () => {
-      if (!U('feature', 'shaker')) return;
-      if (!state.drinkDraft.glass || state.drinkDraft.layers.length === 0) return;
-      state.drinkDraft.shakePct = Math.min(100, state.drinkDraft.shakePct + 8);
-      shakerEl.classList.add('shaking');
-      AUDIO.shake();
-      renderDrinkDraft();
-    };
-    const stopShake = () => {
-      clearInterval(shakeInterval);
-      shakerEl.classList.remove('shaking');
-    };
-    $('btn-shake').addEventListener('mousedown', () => {
-      doShake();
-      clearInterval(shakeInterval);
-      shakeInterval = setInterval(doShake, 120);
-    });
-    window.addEventListener('mouseup', stopShake);
-    window.addEventListener('touchend', stopShake);
-
-    $('btn-trash-drink').addEventListener('click', () => {
-      AUDIO.trash();
-      resetDrinkDraft();
-    });
-
-    $('btn-send-drink').addEventListener('click', () => {
-      if (!state.drinkDraft.glass || state.drinkDraft.layers.length === 0) return;
-      state.tray.drink = {
-        glass: state.drinkDraft.glass,
-        ice: state.drinkDraft.ice,
-        layers: JSON.parse(JSON.stringify(state.drinkDraft.layers)),
-        shaken: state.drinkDraft.shakePct >= 50,
-        garnish: 'none'
-      };
-      AUDIO.ding();
-      resetDrinkDraft();
-      renderServeTray();
-      updateHUD();
-      switchStation('serve');
-    });
-  }
-
-  function pourLiquid(liquidId) {
-    const total = state.drinkDraft.layers.reduce((acc, l) => acc + l.amount, 0);
-    if (total >= 100) return;
-    const add = Math.min(3, 100 - total);
-    const last = state.drinkDraft.layers[state.drinkDraft.layers.length - 1];
-    if (last && last.id === liquidId) last.amount += add;
-    else state.drinkDraft.layers.push({ id: liquidId, amount: add });
-    AUDIO.pour();
-    renderDrinkDraft();
-  }
-
-  function resetDrinkDraft() {
-    state.drinkDraft = { glass: null, ice: false, layers: [], shakePct: 0 };
-    renderDrinkDraft();
-  }
-
-  function renderGaugeTicks() {
-    const el = $('gauge-ticks');
-    if (!el) return;
-    const t = state.tickets.find((x) => x.id === state.selectedTicketId);
-    if (!t) { el.innerHTML = ''; return; }
-    let cum = 0;
-    const html = [];
-    t.order.drink.ingredients.forEach((ing, i, arr) => {
-      cum += ing.pct;
-      if (i === arr.length - 1) return;
-      const liq = DATA.liquids.find((l) => l.id === ing.id);
-      html.push(`<div class="gauge-tick" style="bottom:${cum}%"><span style="background:${liq.color}"></span></div>`);
-    });
-    el.innerHTML = html.join('');
-  }
-
-  function renderDrinkDraft() {
-    const d = state.drinkDraft;
-    document.querySelectorAll('#glass-picker [data-glass]').forEach((b) => {
-      b.classList.toggle('selected', b.dataset.glass === d.glass);
-    });
-
-    const total = d.layers.reduce((a, b) => a + b.amount, 0);
-    $('pour-star-fill').style.height = `${total}%`;
-    $('pour-pct-label').textContent = `${total}%`;
-
-    $('ice-status').textContent = d.ice ? 'Con hielo 🧊' : 'Sin hielo';
-    $('shake-fill').style.width = `${d.shakePct}%`;
-    $('shake-status').textContent = d.shakePct === 0 ? 'Sin agitar'
-      : d.shakePct >= 55 && d.shakePct <= 85 ? '★ ¡Agitado perfecto!'
-      : d.shakePct > 85 ? '¡Muy agitado!' : 'Agitando...';
-
-    $('drink-preview-wrap').innerHTML = SVG.renderDrink({ glass: d.glass, ice: d.ice, layers: d.layers, garnish: 'none' });
-
-    if (!d.glass) {
-      $('drink-layers-summary').textContent = 'Elige un vaso ⬅';
-    } else if (d.layers.length === 0) {
-      $('drink-layers-summary').textContent = 'Mantén presionado un tarro de arriba';
-    } else {
-      $('drink-layers-summary').textContent = d.layers.map((l) => {
-        const name = DATA.liquids.find((x) => x.id === l.id)?.name.split(' ')[0] || l.id;
-        return `${name} ${l.amount}%`;
-      }).join(' + ');
-    }
-  }
 
   // ========================
   // ESTACIÓN 3: FREIDORA (js/fryer.js)
@@ -859,6 +696,9 @@
       if (state.tickets.length > 0 && Math.floor(now / 1000) !== Math.floor((now - dt * 1000) / 1000)) {
         updateTicketTimesDOM();
       }
+
+      DRINK.tick(dt);
+      if (state.activeStation === 'drink') DRINK.render();
 
       const prevHot = FRYER.hasHotAlert();
       FRYER.tick(dt);
