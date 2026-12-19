@@ -6,6 +6,7 @@
   const ORDER = window.BUNKER_ORDER;
   const DRINK = window.BUNKER_DRINK;
   const FRYER = window.BUNKER_FRYER;
+  const SERVE = window.BUNKER_SERVE;
 
   const state = {
     running: false,
@@ -103,13 +104,24 @@
       onStateChange: () => updateHUD(),
       onPullToTray: (snackId, cookState) => {
         state.tray.snack = { snackId, cookState, sauce: 'none' };
+        SERVE.resetSaucePath();
         AUDIO.ding();
         renderServeTray();
         updateHUD();
         switchStation('serve');
       }
     });
-    $('btn-serve-combo').addEventListener('click', serveCombo);
+    SERVE.init($('serve-canvas'), {
+      getTray: () => state.tray,
+      getUnlocked: () => ({
+        garnishes: new Set(DATA.garnishes.filter((g) => U('garnishes', g.id)).map((g) => g.id)),
+        sauces: new Set(DATA.sauces.filter((s) => U('sauces', s.id)).map((s) => s.id))
+      }),
+      hasTickets: () => state.tickets.length > 0,
+      onSetGarnish: (id) => { if (state.tray.drink) state.tray.drink.garnish = id; },
+      onSetSauce: (id) => { if (state.tray.snack) state.tray.snack.sauce = id; },
+      onServe: () => trySpikeServe()
+    });
     setupTicketDragAndDrop();
     ORDER.init($('order-canvas'), {
       onTakeOrder: (uid) => takeOrder(uid)
@@ -123,6 +135,7 @@
     if (station === 'order') ORDER.render();
     if (station === 'drink') DRINK.render();
     if (station === 'cook') FRYER.render();
+    if (station === 'serve') SERVE.render();
   }
 
   function startDay(dayNum) {
@@ -143,7 +156,9 @@
     state.running = true;
 
     DRINK.reset();
+    SERVE.resetSaucePath();
     state.tray = { drink: null, snack: null };
+    SERVE.resetSaucePath();
     FRYER.resetAll();
 
     renderAllPickers();
@@ -186,9 +201,7 @@
   // ========================
   // PICKERS (solo lo desbloqueado está activo)
   // ========================
-  function renderAllPickers() {
-    renderServePickers();
-  }
+  function renderAllPickers() {}
 
   // ========================
   // ESTACIÓN 1: PEDIDOS
@@ -306,7 +319,6 @@
   function setupTicketDragAndDrop() {
     const inspector = $('inspector-content');
     const holder = $('big-ticket-holder');
-    const spike = $('ticket-spike-dropzone');
 
     inspector.addEventListener('dragstart', (e) => {
       if (!state.selectedTicketId || state.writingTicket) { e.preventDefault(); return; }
@@ -318,15 +330,6 @@
       const payload = e.dataTransfer.getData('text/plain');
       if (payload.startsWith('mini-ticket:')) selectTicket(Number(payload.split(':')[1]));
     });
-
-    spike.addEventListener('dragover', (e) => { e.preventDefault(); spike.classList.add('drag-over'); });
-    spike.addEventListener('dragleave', () => spike.classList.remove('drag-over'));
-    spike.addEventListener('drop', (e) => {
-      e.preventDefault();
-      spike.classList.remove('drag-over');
-      trySpikeServe();
-    });
-    spike.addEventListener('click', trySpikeServe);
   }
 
   function trySpikeServe() {
@@ -401,58 +404,8 @@
   // ========================
 
   // ========================
-  // ESTACIÓN 4: ARMAR
+  // ESTACIÓN 4: ARMAR (js/serve-canvas.js)
   // ========================
-  function playToppingDropFx(icon) {
-    const fx = $('topping-drop-fx');
-    fx.textContent = icon;
-    fx.classList.remove('active');
-    void fx.offsetWidth;
-    fx.classList.add('active');
-  }
-
-  function renderServePickers() {
-    const gp = $('garnish-picker');
-    gp.innerHTML = DATA.garnishes.map((g) => {
-      const ok = U('garnishes', g.id);
-      return `
-        <button class="pick-btn ${ok ? '' : 'locked'}" data-garnish="${g.id}" ${ok ? '' : 'disabled'}>
-          <span style="font-size:1.25rem;">${ok ? g.icon : '🔒'}</span>
-          <span>${ok ? g.name.split(' ')[0] : 'Día ' + g.unlock}</span>
-        </button>`;
-    }).join('');
-    gp.querySelectorAll('[data-garnish]:not([disabled])').forEach((b) => {
-      b.addEventListener('click', () => {
-        if (!state.tray.drink) return;
-        const g = DATA.garnishes.find((x) => x.id === b.dataset.garnish);
-        state.tray.drink.garnish = g.id;
-        AUDIO.clink();
-        if (g.id !== 'none') playToppingDropFx(g.icon);
-        renderServeTray();
-      });
-    });
-
-    const sp = $('sauce-picker');
-    sp.innerHTML = DATA.sauces.map((s) => {
-      const ok = U('sauces', s.id);
-      return `
-        <button class="pick-btn ${ok ? '' : 'locked'}" data-sauce="${s.id}" ${ok ? '' : 'disabled'}>
-          ${ok ? SVG.renderSqueezeBottle(s) : '<div style="font-size:1.4rem;height:48px;line-height:48px;">🔒</div>'}
-          <span>${ok ? s.name.split(' ')[0] : 'Día ' + s.unlock}</span>
-        </button>`;
-    }).join('');
-    sp.querySelectorAll('[data-sauce]:not([disabled])').forEach((b) => {
-      b.addEventListener('click', () => {
-        if (!state.tray.snack) return;
-        const s = DATA.sauces.find((x) => x.id === b.dataset.sauce);
-        state.tray.snack.sauce = s.id;
-        AUDIO.pour();
-        if (s.id !== 'none') playToppingDropFx(s.icon);
-        renderServeTray();
-      });
-    });
-  }
-
   function updateServeSelect() {
     const sel = $('serve-ticket-select');
     if (state.tickets.length === 0) {
@@ -465,20 +418,8 @@
   }
 
   function renderServeTray() {
-    $('tray-drink-preview').innerHTML = state.tray.drink ? SVG.renderDrink(state.tray.drink) : 'Sin trago<br/>(ve a 🍺)';
-    $('tray-snack-preview').innerHTML = state.tray.snack
-      ? SVG.renderSnack(state.tray.snack.snackId, state.tray.snack.cookState, state.tray.snack.sauce)
-      : 'Sin snack<br/>(ve a 🍟)';
-
-    document.querySelectorAll('#garnish-picker [data-garnish]').forEach((b) => {
-      b.classList.toggle('selected', state.tray.drink?.garnish === b.dataset.garnish);
-    });
-    document.querySelectorAll('#sauce-picker [data-sauce]').forEach((b) => {
-      b.classList.toggle('selected', state.tray.snack?.sauce === b.dataset.sauce);
-    });
-
     updateServeSelect();
-    $('btn-serve-combo').disabled = !(state.tray.drink && state.tray.snack && state.tickets.length > 0);
+    if (state.activeStation === 'serve') SERVE.render();
   }
 
   // ========================
@@ -536,6 +477,7 @@
     state.dayScores.push(totalScore);
 
     state.tray = { drink: null, snack: null };
+    SERVE.resetSaucePath();
     state.selectedTicketId = state.tickets.length > 0 ? state.tickets[0].id : null;
 
     AUDIO.ding();
@@ -704,6 +646,9 @@
       FRYER.tick(dt);
       if (state.activeStation === 'cook') FRYER.render();
       if (FRYER.hasHotAlert() !== prevHot) updateHUD();
+
+      SERVE.tick(dt);
+      if (state.activeStation === 'serve') SERVE.render();
     }
     requestAnimationFrame(loop);
   }

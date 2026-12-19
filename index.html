@@ -59,35 +59,10 @@
           <canvas id="fryer-canvas" class="fryer-canvas"></canvas>
         </section>
 
-        <!-- ESTACIÓN 4: ARMAR -->
+        <!-- ESTACIÓN 4: ARMAR (CANVAS PAPA'S) -->
         <section id="station-serve" class="station theme-orange">
-          <div class="overhead-rack">
-            <div class="rack-group">
-              <div class="machine-tag">SALSAS (para el snack)</div>
-              <div id="sauce-picker" class="bottle-rack"></div>
-            </div>
-            <div class="rack-group">
-              <div class="machine-tag">DECORACIÓN (para el trago)</div>
-              <div id="garnish-picker" class="bowl-rack"></div>
-            </div>
-          </div>
-          <div class="build-table-area">
-            <div class="tray-stage-wrap">
-              <div id="topping-drop-fx" class="topping-drop-fx"></div>
-              <div class="tray-board">
-                <div class="tray-item"><div class="tray-label">TRAGO</div><div id="tray-drink-preview" class="tray-preview">Sin trago</div></div>
-                <div class="tray-item"><div class="tray-label">SNACK</div><div id="tray-snack-preview" class="tray-preview">Sin snack</div></div>
-              </div>
-            </div>
-            <div class="spike-column">
-              <div id="ticket-spike-dropzone" class="ticket-spike-dropzone" title="Arrastra el ticket aquí o haz clic para servir">
-                <div class="spike-needle"></div>
-                <div class="spike-base">ARRASTRA EL<br/>TICKET AQUÍ</div>
-              </div>
-              <select id="serve-ticket-select" class="spike-select"></select>
-              <button id="btn-serve-combo" class="btn-primary" disabled>🔔 ¡SERVIR!</button>
-            </div>
-          </div>
+          <canvas id="serve-canvas" class="serve-canvas"></canvas>
+          <select id="serve-ticket-select" class="hidden"></select>
         </section>
       </div>
 
@@ -156,6 +131,7 @@
   <script src="js/order-canvas.js"></script>
   <script src="js/drink-canvas.js"></script>
   <script src="js/fryer.js"></script>
+  <script src="js/serve-canvas.js"></script>
   <script src="js/game.js"></script>
 </body>
 </html>
