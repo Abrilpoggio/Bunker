@@ -119,38 +119,9 @@
           </div>
         </section>
 
-        <!-- ESTACIÓN 3: FREIDORA -->
+        <!-- ESTACIÓN 3: FREIDORA (CANVAS PAPA'S) -->
         <section id="station-cook" class="station theme-purple">
-          <div class="gastro-bins-bar">
-            <div class="machine-tag">SNACKS CRUDOS · arrastra a una freidora o haz clic</div>
-            <div id="snack-picker" class="gastro-bins"></div>
-          </div>
-          <div class="fryer-slots">
-            <div class="fryer-slot" id="fryer-0">
-              <div class="fryer-top-row">
-                <span class="fryer-title">FREIDORA 1</span>
-                <div id="fryer-clock-0" class="fryer-clock"></div>
-              </div>
-              <div class="fryer-oil-vat"><div class="fryer-visual" id="fryer-visual-0">Vacía</div></div>
-              <div class="fryer-state" id="fryer-state-0">Lista</div>
-              <div class="action-row">
-                <button class="btn-primary btn-sm" id="fryer-pull-0" disabled>⬆ Sacar canasta</button>
-                <button class="trash-btn" id="fryer-trash-0" disabled title="Tirar">✖</button>
-              </div>
-            </div>
-            <div class="fryer-slot" id="fryer-1">
-              <div class="fryer-top-row">
-                <span class="fryer-title">FREIDORA 2</span>
-                <div id="fryer-clock-1" class="fryer-clock"></div>
-              </div>
-              <div class="fryer-oil-vat"><div class="fryer-visual" id="fryer-visual-1">Vacía</div></div>
-              <div class="fryer-state" id="fryer-state-1">Lista</div>
-              <div class="action-row">
-                <button class="btn-primary btn-sm" id="fryer-pull-1" disabled>⬆ Sacar canasta</button>
-                <button class="trash-btn" id="fryer-trash-1" disabled title="Tirar">✖</button>
-              </div>
-            </div>
-          </div>
+          <canvas id="fryer-canvas" class="fryer-canvas"></canvas>
         </section>
 
         <!-- ESTACIÓN 4: ARMAR -->
@@ -247,6 +218,7 @@
   <script src="js/data.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/svg.js"></script>
+  <script src="js/fryer.js"></script>
   <script src="js/game.js"></script>
 </body>
 </html>

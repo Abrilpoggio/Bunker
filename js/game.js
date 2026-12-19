@@ -3,6 +3,7 @@
   const PROG = window.BUNKER_PROGRESS;
   const AUDIO = window.BUNKER_AUDIO;
   const SVG = window.BUNKER_SVG;
+  const FRYER = window.BUNKER_FRYER;
 
   const state = {
     running: false,
@@ -26,11 +27,6 @@
     writingStep: 0,
 
     drinkDraft: { glass: null, ice: false, layers: [], shakePct: 0 },
-
-    fryers: [
-      { snackId: null, progress: 0, cookTime: 11, state: 'idle' },
-      { snackId: null, progress: 0, cookTime: 11, state: 'idle' }
-    ],
 
     tray: { drink: null, snack: null }
   };
@@ -89,7 +85,18 @@
     });
 
     setupDrinkControls();
-    setupFryerControls();
+    FRYER.init($('fryer-canvas'), {
+      getUnlockedSnacks: () => new Set(DATA.snacks.filter((s) => U('snacks', s.id)).map((s) => s.id)),
+      getSpeedMultiplier: () => (state.upgrades.has('fast_fryer') ? 0.75 : 1),
+      onStateChange: () => updateHUD(),
+      onPullToTray: (snackId, cookState) => {
+        state.tray.snack = { snackId, cookState, sauce: 'none' };
+        AUDIO.ding();
+        renderServeTray();
+        updateHUD();
+        switchStation('serve');
+      }
+    });
     $('btn-serve-combo').addEventListener('click', serveCombo);
     setupTicketDragAndDrop();
     renderBartender();
@@ -106,6 +113,7 @@
     state.activeStation = station;
     document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.station === station));
     document.querySelectorAll('.station').forEach((s) => s.classList.toggle('active', s.id === `station-${station}`));
+    if (station === 'cook') FRYER.render();
   }
 
   function startDay(dayNum) {
@@ -127,7 +135,7 @@
 
     resetDrinkDraft();
     state.tray = { drink: null, snack: null };
-    state.fryers.forEach((_, idx) => resetFryer(idx));
+    FRYER.resetAll();
 
     renderAllPickers();
     updateHUD();
@@ -162,8 +170,7 @@
     $('hud-unlock').textContent = nextUnlockText();
 
     $('badge-order').classList.toggle('hidden', state.waitingCustomers.filter((c) => !c.takingOrder).length === 0);
-    const cookHot = state.fryers.some((f) => f.state === 'ready' || f.state === 'burnt');
-    $('badge-cook').classList.toggle('hidden', !cookHot);
+    $('badge-cook').classList.toggle('hidden', !FRYER.hasHotAlert());
     $('badge-serve').classList.toggle('hidden', !(state.tray.drink && state.tray.snack));
   }
 
@@ -173,7 +180,6 @@
   function renderAllPickers() {
     renderGlassPicker();
     renderLiquidRack();
-    renderSnackBins();
     renderServePickers();
     const hasShaker = U('feature', 'shaker');
     document.querySelector('.shaker-column').classList.toggle('locked', !hasShaker);
@@ -607,100 +613,8 @@
   }
 
   // ========================
-  // ESTACIÓN 3: FREIDORA
+  // ESTACIÓN 3: FREIDORA (js/fryer.js)
   // ========================
-  function renderSnackBins() {
-    const sp = $('snack-picker');
-    sp.innerHTML = DATA.snacks.map((s) => {
-      const ok = U('snacks', s.id);
-      return `
-        <div class="snack-bin ${ok ? '' : 'locked'}" data-snack="${s.id}" draggable="${ok}">
-          ${ok ? SVG.renderSnack(s.id, 'raw', 'none') : '<div style="font-size:1.8rem;height:44px;line-height:44px;">🔒</div>'}
-          <span>${ok ? s.name : '???'}</span>
-          ${ok ? '' : `<span class="lock-tag">Día ${s.unlock}</span>`}
-        </div>`;
-    }).join('');
-
-    sp.querySelectorAll('.snack-bin:not(.locked)').forEach((bin) => {
-      bin.addEventListener('click', () => startCooking(bin.dataset.snack));
-      bin.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', `snack:${bin.dataset.snack}`));
-    });
-  }
-
-  function setupFryerControls() {
-    [0, 1].forEach((idx) => {
-      const slotEl = $(`fryer-${idx}`);
-      slotEl.addEventListener('dragover', (e) => { e.preventDefault(); slotEl.classList.add('drag-over'); });
-      slotEl.addEventListener('dragleave', () => slotEl.classList.remove('drag-over'));
-      slotEl.addEventListener('drop', (e) => {
-        e.preventDefault();
-        slotEl.classList.remove('drag-over');
-        const payload = e.dataTransfer.getData('text/plain');
-        if (payload.startsWith('snack:')) startCooking(payload.split(':')[1], idx);
-      });
-      $(`fryer-pull-${idx}`).addEventListener('click', () => pullFryer(idx));
-      $(`fryer-trash-${idx}`).addEventListener('click', () => { AUDIO.trash(); resetFryer(idx); });
-    });
-  }
-
-  function startCooking(snackId, preferredSlot = null) {
-    let slotIdx = preferredSlot;
-    if (slotIdx === null || state.fryers[slotIdx].state !== 'idle') {
-      slotIdx = state.fryers.findIndex((f) => f.state === 'idle');
-    }
-    if (slotIdx === -1) return;
-    const snack = DATA.snacks.find((s) => s.id === snackId);
-    const speedMult = state.upgrades.has('fast_fryer') ? 0.75 : 1;
-    state.fryers[slotIdx] = { snackId, progress: 0, cookTime: snack.cookTime * speedMult, state: 'cooking' };
-    AUDIO.clink();
-    renderFryers();
-  }
-
-  function pullFryer(idx) {
-    const f = state.fryers[idx];
-    if (f.state === 'idle') return;
-    const cookState = f.progress < 58 ? 'raw' : f.progress <= 82 ? 'perfect' : 'burnt';
-    state.tray.snack = { snackId: f.snackId, cookState, sauce: 'none' };
-    AUDIO.ding();
-    resetFryer(idx);
-    renderServeTray();
-    updateHUD();
-    switchStation('serve');
-  }
-
-  function resetFryer(idx) {
-    state.fryers[idx] = { snackId: null, progress: 0, cookTime: 11, state: 'idle' };
-    renderFryers();
-    updateHUD();
-  }
-
-  function renderFryers() {
-    state.fryers.forEach((f, idx) => {
-      const slotEl = $(`fryer-${idx}`);
-      const visEl = $(`fryer-visual-${idx}`);
-      const stateEl = $(`fryer-state-${idx}`);
-      const pullBtn = $(`fryer-pull-${idx}`);
-      const trashBtn = $(`fryer-trash-${idx}`);
-
-      slotEl.classList.remove('cooking', 'perfect', 'burnt');
-      $(`fryer-clock-${idx}`).innerHTML = SVG.renderCircularClock(f.progress, f.state);
-
-      if (f.state === 'idle') {
-        visEl.innerHTML = 'Vacía';
-        stateEl.textContent = 'Lista';
-        pullBtn.disabled = true;
-        trashBtn.disabled = true;
-      } else {
-        const v = f.progress < 58 ? 'raw' : f.progress <= 82 ? 'perfect' : 'burnt';
-        visEl.innerHTML = SVG.renderSnack(f.snackId, v, 'none');
-        pullBtn.disabled = false;
-        trashBtn.disabled = false;
-        if (f.state === 'ready') { slotEl.classList.add('cooking', 'perfect'); stateEl.textContent = '★ ¡PUNTO JUSTO!'; }
-        else if (f.state === 'burnt') { slotEl.classList.add('burnt'); stateEl.textContent = '🔥 ¡SE QUEMÓ!'; }
-        else { slotEl.classList.add('cooking'); stateEl.textContent = '⏳ Friendo...'; }
-      }
-    });
-  }
 
   // ========================
   // ESTACIÓN 4: ARMAR
@@ -998,24 +912,10 @@
         updateTicketTimesDOM();
       }
 
-      let fryerUpdated = false;
-      state.fryers.forEach((f) => {
-        if (f.state !== 'idle') {
-          const prev = f.state;
-          f.progress = Math.min(100, f.progress + (100 / f.cookTime) * dt);
-          if (f.progress >= 58 && f.progress <= 82) {
-            f.state = 'ready';
-            if (prev !== 'ready') AUDIO.fryReady();
-          } else if (f.progress > 82) {
-            f.state = 'burnt';
-          }
-          fryerUpdated = true;
-        }
-      });
-      if (fryerUpdated) {
-        if (state.activeStation === 'cook') renderFryers();
-        updateHUD();
-      }
+      const prevHot = FRYER.hasHotAlert();
+      FRYER.tick(dt);
+      if (state.activeStation === 'cook') FRYER.render();
+      if (FRYER.hasHotAlert() !== prevHot) updateHUD();
     }
     requestAnimationFrame(loop);
   }
