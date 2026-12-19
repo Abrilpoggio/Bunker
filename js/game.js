@@ -1,5 +1,6 @@
 (() => {
   const DATA = window.BUNKER_DATA;
+  const PROG = window.BUNKER_PROGRESS;
   const AUDIO = window.BUNKER_AUDIO;
   const SVG = window.BUNKER_SVG;
 
@@ -7,14 +8,16 @@
     running: false,
     day: 1,
     money: 0,
-    customersPerDay: 5,
+    points: 0,
+    unlocked: new Set(),
+    customersPerDay: 3,
     customersSpawned: 0,
     customersServed: 0,
     dayScores: [],
     upgrades: new Set(),
     activeStation: 'order',
     nextTicketNum: 1,
-    spawnTimer: 0.6,
+    spawnTimer: 1.5,
 
     waitingCustomers: [],
     tickets: [],
@@ -22,22 +25,14 @@
     writingTicket: null,
     writingStep: 0,
 
-    drinkDraft: {
-      glass: null,
-      ice: false,
-      layers: [],
-      shakePct: 0
-    },
+    drinkDraft: { glass: null, ice: false, layers: [], shakePct: 0 },
 
     fryers: [
-      { snackId: null, progress: 0, cookTime: 6, state: 'idle' },
-      { snackId: null, progress: 0, cookTime: 6, state: 'idle' }
+      { snackId: null, progress: 0, cookTime: 11, state: 'idle' },
+      { snackId: null, progress: 0, cookTime: 11, state: 'idle' }
     ],
 
-    tray: {
-      drink: null,
-      snack: null
-    }
+    tray: { drink: null, snack: null }
   };
 
   let pourInterval = null;
@@ -47,19 +42,23 @@
   let lastFrame = performance.now();
 
   const $ = (id) => document.getElementById(id);
+  const U = (kind, id) => state.unlocked.has(`${kind}:${id}`);
+
+  function refreshUnlocked() {
+    state.unlocked = PROG.unlockedIds(state.day, state.points);
+  }
 
   function clearOrderTimers() {
     orderTimeouts.forEach((t) => clearTimeout(t));
     orderTimeouts = [];
   }
-
   function clearEvalTimer() {
-    if (evalTimeout) {
-      clearTimeout(evalTimeout);
-      evalTimeout = null;
-    }
+    if (evalTimeout) { clearTimeout(evalTimeout); evalTimeout = null; }
   }
 
+  // ========================
+  // INIT
+  // ========================
   function initUI() {
     $('btn-start-game').addEventListener('click', () => {
       $('start-screen').classList.add('hidden');
@@ -77,7 +76,6 @@
       const m = AUDIO.toggleMute();
       $('btn-mute').textContent = m ? '🔇' : '🔊';
     });
-
     $('btn-recipes').addEventListener('click', openRecipeBook);
     $('btn-close-recipes').addEventListener('click', () => $('modal-recipes').classList.add('hidden'));
     $('btn-close-eval').addEventListener('click', () => {
@@ -90,43 +88,32 @@
       startDay(state.day + 1);
     });
 
-    renderBartender();
-    buildDrinkPickers();
-    buildCookPickers();
-    buildServePickers();
+    setupDrinkControls();
+    setupFryerControls();
+    $('btn-serve-combo').addEventListener('click', serveCombo);
     setupTicketDragAndDrop();
+    renderBartender();
   }
 
   function renderBartender() {
-    const slot = $('bartender-slot');
-    if (!slot) return;
-    slot.innerHTML = `
+    $('bartender-slot').innerHTML = `
       <div class="bartender-tag">BARTENDER</div>
-      ${SVG.renderFliplineCharacter({
-        id: 'bartender',
-        skin: '#f1c27d',
-        hair: '#292524',
-        shirt: '#1e293b',
-        hat: 'none'
-      }, 'neutral', true)}
+      ${SVG.renderFliplineCharacter({ id: 'bartender', skin: '#f1c27d', hair: '#292524', shirt: '#1e293b', hat: 'none' }, 'neutral', true)}
     `;
   }
 
   function switchStation(station) {
     state.activeStation = station;
-    document.querySelectorAll('.tab-btn').forEach((b) => {
-      b.classList.toggle('active', b.dataset.station === station);
-    });
-    document.querySelectorAll('.station').forEach((s) => {
-      s.classList.toggle('active', s.id === `station-${station}`);
-    });
+    document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.station === station));
+    document.querySelectorAll('.station').forEach((s) => s.classList.toggle('active', s.id === `station-${station}`));
   }
 
   function startDay(dayNum) {
     clearOrderTimers();
     clearEvalTimer();
     state.day = dayNum;
-    state.customersPerDay = 4 + dayNum;
+    refreshUnlocked();
+    state.customersPerDay = Math.min(10, 2 + dayNum);
     state.customersSpawned = 0;
     state.customersServed = 0;
     state.dayScores = [];
@@ -135,13 +122,14 @@
     state.selectedTicketId = null;
     state.writingTicket = null;
     state.writingStep = 0;
-    state.spawnTimer = 0.6;
+    state.spawnTimer = 1.5;
     state.running = true;
 
     resetDrinkDraft();
     state.tray = { drink: null, snack: null };
     state.fryers.forEach((_, idx) => resetFryer(idx));
 
+    renderAllPickers();
     updateHUD();
     renderTicketRail();
     renderWaitingCustomers();
@@ -150,33 +138,73 @@
     switchStation('order');
   }
 
+  function nextUnlockText() {
+    let minLevel = Infinity;
+    ['glasses', 'liquids', 'drinks', 'snacks', 'garnishes', 'sauces'].forEach((k) => {
+      DATA[k].forEach((it) => {
+        if (!state.unlocked.has(`${k}:${it.id}`)) minLevel = Math.min(minLevel, it.unlock);
+      });
+    });
+    if (!state.unlocked.has('feature:shaker')) minLevel = Math.min(minLevel, DATA.features.shaker);
+    if (minLevel === Infinity) return '🔓 ¡Todo desbloqueado!';
+    const needPts = Math.max(0, (minLevel - 1) * DATA.PTS_PER_LEVEL - state.points);
+    const needDay = Math.max(0, minLevel - state.day);
+    const parts = [];
+    if (needPts > 0) parts.push(`${needPts} pts`);
+    if (needDay > 0) parts.push(`día ${minLevel}`);
+    return `🔓 Próximo: ${parts.length ? parts.join(' + ') : 'al empezar el día'}`;
+  }
+
   function updateHUD() {
     $('hud-day').textContent = state.day;
     $('hud-money').textContent = state.money;
     $('hud-customers').textContent = `${state.customersServed}/${state.customersPerDay}`;
+    $('hud-unlock').textContent = nextUnlockText();
 
-    $('badge-order').classList.toggle('hidden', state.waitingCustomers.length === 0);
+    $('badge-order').classList.toggle('hidden', state.waitingCustomers.filter((c) => !c.takingOrder).length === 0);
     const cookHot = state.fryers.some((f) => f.state === 'ready' || f.state === 'burnt');
     $('badge-cook').classList.toggle('hidden', !cookHot);
     $('badge-serve').classList.toggle('hidden', !(state.tray.drink && state.tray.snack));
   }
 
   // ========================
-  // STATION 1: ORDER (BARRA)
+  // PICKERS (solo lo desbloqueado está activo)
   // ========================
+  function renderAllPickers() {
+    renderGlassPicker();
+    renderLiquidRack();
+    renderSnackBins();
+    renderServePickers();
+    const hasShaker = U('feature', 'shaker');
+    document.querySelector('.shaker-column').classList.toggle('locked', !hasShaker);
+    $('shaker-lock').classList.toggle('hidden', hasShaker);
+    $('shaker-lock').textContent = `🔒 Se desbloquea el día ${DATA.features.shaker}`;
+  }
+
+  // ========================
+  // ESTACIÓN 1: PEDIDOS
+  // ========================
+  function pickRandom(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
   function spawnCustomer() {
     if (state.customersSpawned >= state.customersPerDay) return;
-    if (state.waitingCustomers.length >= 3) return;
+    const maxWaiting = Math.min(3, 1 + Math.ceil(state.day / 3));
+    if (state.waitingCustomers.length >= maxWaiting) return;
 
-    const cust = DATA.customers[Math.floor(Math.random() * DATA.customers.length)];
-    const drink = DATA.drinks[Math.floor(Math.random() * DATA.drinks.length)];
-    const snack = DATA.snacks[Math.floor(Math.random() * DATA.snacks.length)];
-    const garnish = Math.random() < 0.7
+    const cust = pickRandom(DATA.customers);
+    const drinks = DATA.drinks.filter((d) => U('drinks', d.id));
+    const snacks = DATA.snacks.filter((s) => U('snacks', s.id));
+    const garnishes = DATA.garnishes.filter((g) => U('garnishes', g.id));
+    const sauces = DATA.sauces.filter((s) => U('sauces', s.id) && s.id !== 'none');
+
+    const drink = pickRandom(drinks);
+    const snack = pickRandom(snacks);
+    const garnish = (Math.random() < 0.7 && U('garnishes', drink.defaultGarnish))
       ? drink.defaultGarnish
-      : DATA.garnishes[Math.floor(Math.random() * DATA.garnishes.length)].id;
-    const sauce = DATA.sauces[Math.floor(Math.random() * DATA.sauces.length)].id;
+      : pickRandom(garnishes).id;
+    const sauce = pickRandom(sauces).id;
 
-    const maxPatience = state.upgrades.has('neon_vibes') ? 75 : 55;
+    const maxPatience = state.upgrades.has('neon_vibes') ? 140 : 100;
     state.customersSpawned++;
     state.waitingCustomers.push({
       uid: 'c_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
@@ -203,10 +231,10 @@
     entry.mood = 'talking';
 
     const d = entry.order.drink;
-    const glassObj = DATA.glasses.find((g) => g.id === d.glass) || { icon: '🥛', name: d.glass };
-    const ingIcons = d.ingredients.map((i) => {
+    const glassObj = DATA.glasses.find((g) => g.id === d.glass) || { icon: '🥛' };
+    const ingText = d.ingredients.map((i) => {
       const liq = DATA.liquids.find((l) => l.id === i.id);
-      return `${i.pct}% ${liq ? liq.name.split(' ')[0] : i.id}`;
+      return `${i.pct}% ${liq.name.split(' ')[0]}`;
     }).join(' + ');
     const garnishObj = DATA.garnishes.find((g) => g.id === entry.order.garnish) || { icon: '🚫' };
     const sauceObj = DATA.sauces.find((s) => s.id === entry.order.sauce) || { icon: '🚫' };
@@ -216,52 +244,31 @@
       customer: entry.customer,
       order: entry.order,
       waitTime: 0,
-      maxWait: state.upgrades.has('neon_vibes') ? 95 : 70
+      maxWait: state.upgrades.has('neon_vibes') ? 200 : 150
     };
     state.writingTicket = draftTicket;
 
     const steps = [
-      {
-        delay: 0,
-        step: 1,
-        speech: `${glassObj.icon} ${d.name} (${d.ice ? '🧊' : '🚫'})`,
-        sfx: () => AUDIO.clink()
-      },
-      {
-        delay: 450,
-        step: 2,
-        speech: `🍸 ${ingIcons} ${d.shaken ? '★' : ''}`,
-        sfx: () => AUDIO.pour()
-      },
-      {
-        delay: 900,
-        step: 3,
-        speech: `${entry.order.snack.icon} ${entry.order.snack.name} ⏱️`,
-        sfx: () => AUDIO.clink()
-      },
-      {
-        delay: 1350,
-        step: 4,
-        speech: `${garnishObj.icon} + ${sauceObj.icon} ¡Gracias!`,
-        sfx: () => AUDIO.ding()
-      }
+      { delay: 0, step: 1, speech: `${glassObj.icon} ${d.name} ${d.ice ? '🧊' : ''}`, sfx: () => AUDIO.clink() },
+      { delay: 900, step: 2, speech: `${ingText} ${d.shaken ? '★' : ''}`, sfx: () => AUDIO.pour() },
+      { delay: 1800, step: 3, speech: `${entry.order.snack.icon} ${entry.order.snack.name}`, sfx: () => AUDIO.clink() },
+      { delay: 2700, step: 4, speech: `${garnishObj.icon} + ${sauceObj.icon} ¡Gracias!`, sfx: () => AUDIO.ding() }
     ];
 
     renderWaitingCustomers();
 
     steps.forEach((s) => {
-      const tid = setTimeout(() => {
+      orderTimeouts.push(setTimeout(() => {
         if (!state.running) return;
         entry.speech = s.speech;
         state.writingStep = s.step;
         s.sfx();
         updateCustomerSpeechDOM(entry);
         renderInspector();
-      }, s.delay);
-      orderTimeouts.push(tid);
+      }, s.delay));
     });
 
-    const finishId = setTimeout(() => {
+    orderTimeouts.push(setTimeout(() => {
       if (!state.running) return;
       const idx = state.waitingCustomers.findIndex((c) => c.uid === uid);
       if (idx !== -1) state.waitingCustomers.splice(idx, 1);
@@ -278,8 +285,7 @@
       renderInspector();
       updateServeSelect();
       updateHUD();
-    }, 1850);
-    orderTimeouts.push(finishId);
+    }, 3600));
   }
 
   function updateCustomerSpeechDOM(entry) {
@@ -295,17 +301,14 @@
       const fill = document.querySelector(`[data-patience-uid="${entry.uid}"]`);
       if (!fill) return;
       const pct = Math.max(0, Math.round((entry.patience / entry.maxPatience) * 100));
-      const barColor = pct > 55 ? '#10b981' : pct > 25 ? '#f59e0b' : '#ef4444';
       fill.style.width = `${pct}%`;
-      fill.style.backgroundColor = barColor;
+      fill.style.backgroundColor = pct > 55 ? '#10b981' : pct > 25 ? '#f59e0b' : '#ef4444';
 
       const desiredMood = entry.takingOrder ? 'talking' : (pct < 30 ? 'angry' : 'neutral');
       if (entry.mood !== desiredMood) {
         entry.mood = desiredMood;
-        const avatarWrap = document.querySelector(`[data-avatar-uid="${entry.uid}"]`);
-        if (avatarWrap) {
-          avatarWrap.innerHTML = SVG.renderFliplineCharacter(entry.customer, desiredMood, false);
-        }
+        const wrap = document.querySelector(`[data-avatar-uid="${entry.uid}"]`);
+        if (wrap) wrap.innerHTML = SVG.renderFliplineCharacter(entry.customer, desiredMood, false);
       }
     });
   }
@@ -316,35 +319,30 @@
       container.innerHTML = '<div class="bar-empty-hint">Esperando clientes en la puerta...</div>';
       return;
     }
-
     container.innerHTML = state.waitingCustomers.map((entry) => {
       const pct = Math.max(0, Math.round((entry.patience / entry.maxPatience) * 100));
       const barColor = pct > 55 ? '#10b981' : pct > 25 ? '#f59e0b' : '#ef4444';
-      const bubbleClass = entry.speech ? 'speech-bubble' : 'speech-bubble hidden';
       return `
         <div class="customer-card" data-uid="${entry.uid}">
-          <div class="${bubbleClass}" data-speech-uid="${entry.uid}">${entry.speech || ''}</div>
+          <div class="speech-bubble ${entry.speech ? '' : 'hidden'}" data-speech-uid="${entry.uid}">${entry.speech || ''}</div>
           <div data-avatar-uid="${entry.uid}">${SVG.renderFliplineCharacter(entry.customer, entry.mood, false)}</div>
           <div class="customer-hud-pill">
             <div class="customer-name">${entry.customer.name}</div>
-            <div class="patience-bar">
-              <div class="patience-fill" data-patience-uid="${entry.uid}" style="width:${pct}%;background:${barColor};"></div>
-            </div>
+            <div class="patience-bar"><div class="patience-fill" data-patience-uid="${entry.uid}" style="width:${pct}%;background:${barColor};"></div></div>
             <button class="btn-primary btn-sm" data-take="${entry.uid}" ${entry.takingOrder ? 'disabled' : ''}>
-              ${entry.takingOrder ? '✍️ ...' : '💬 PEDIR'}
+              ${entry.takingOrder ? '✍️ ...' : '💬 TOMAR PEDIDO'}
             </button>
           </div>
         </div>
       `;
     }).join('');
-
     container.querySelectorAll('[data-take]').forEach((btn) => {
       btn.addEventListener('click', () => takeOrder(btn.dataset.take));
     });
   }
 
   // ========================
-  // TICKET RAIL, DRAG & SPIKE
+  // TICKETS
   // ========================
   function setupTicketDragAndDrop() {
     const inspector = $('inspector-content');
@@ -352,87 +350,59 @@
     const spike = $('ticket-spike-dropzone');
 
     inspector.addEventListener('dragstart', (e) => {
-      if (!state.selectedTicketId || state.writingTicket) {
-        e.preventDefault();
-        return;
-      }
+      if (!state.selectedTicketId || state.writingTicket) { e.preventDefault(); return; }
       e.dataTransfer.setData('text/plain', 'active-ticket');
     });
-
-    holder.addEventListener('dragover', (e) => {
-      e.preventDefault();
-    });
-
+    holder.addEventListener('dragover', (e) => e.preventDefault());
     holder.addEventListener('drop', (e) => {
       e.preventDefault();
       const payload = e.dataTransfer.getData('text/plain');
-      if (payload.startsWith('mini-ticket:')) {
-        const id = Number(payload.split(':')[1]);
-        state.selectedTicketId = id;
-        AUDIO.clink();
-        renderTicketRail();
-        renderInspector();
-        updateServeSelect();
-      }
+      if (payload.startsWith('mini-ticket:')) selectTicket(Number(payload.split(':')[1]));
     });
 
-    spike.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      spike.classList.add('drag-over');
-    });
-    spike.addEventListener('dragleave', () => {
-      spike.classList.remove('drag-over');
-    });
+    spike.addEventListener('dragover', (e) => { e.preventDefault(); spike.classList.add('drag-over'); });
+    spike.addEventListener('dragleave', () => spike.classList.remove('drag-over'));
     spike.addEventListener('drop', (e) => {
       e.preventDefault();
       spike.classList.remove('drag-over');
-      if (state.tray.drink && state.tray.snack && state.tickets.length > 0) {
-        if (state.selectedTicketId) {
-          $('serve-ticket-select').value = String(state.selectedTicketId);
-        }
-        serveCombo();
-      }
+      trySpikeServe();
     });
-    spike.addEventListener('click', () => {
-      if (state.tray.drink && state.tray.snack && state.tickets.length > 0) {
-        serveCombo();
-      }
-    });
+    spike.addEventListener('click', trySpikeServe);
+  }
+
+  function trySpikeServe() {
+    if (state.tray.drink && state.tray.snack && state.tickets.length > 0) {
+      if (state.selectedTicketId) $('serve-ticket-select').value = String(state.selectedTicketId);
+      serveCombo();
+    }
+  }
+
+  function selectTicket(id) {
+    state.selectedTicketId = id;
+    AUDIO.clink();
+    renderTicketRail();
+    renderInspector();
+    updateServeSelect();
   }
 
   function renderTicketRail() {
     const list = $('ticket-list');
     if (state.tickets.length === 0) {
-      list.innerHTML = '<div class="empty-rail-hint">Toma un pedido en la Barra para colgar el ticket...</div>';
+      list.innerHTML = '<div class="empty-rail-hint">Toma un pedido para colgar el ticket...</div>';
       return;
     }
-
-    list.innerHTML = state.tickets.map((t) => {
-      const sel = t.id === state.selectedTicketId ? 'selected' : '';
-      return `
-        <div class="ticket-chip ${sel}" data-ticket="${t.id}" draggable="true">
-          <div class="ticket-chip-top">
-            <span>#${String(t.id).padStart(2, '0')} ${t.customer.name}</span>
-            <span data-ticket-time="${t.id}">⏱️${Math.round(t.waitTime)}s</span>
-          </div>
-          <div class="ticket-chip-body">
-            🍸 ${t.order.drink.name.split(' ')[0]} · ${t.order.snack.icon}
-          </div>
+    list.innerHTML = state.tickets.map((t) => `
+      <div class="ticket-chip ${t.id === state.selectedTicketId ? 'selected' : ''}" data-ticket="${t.id}" draggable="true">
+        <div class="ticket-chip-top">
+          <span>#${String(t.id).padStart(2, '0')} ${t.customer.name}</span>
+          <span data-ticket-time="${t.id}">⏱️${Math.round(t.waitTime)}s</span>
         </div>
-      `;
-    }).join('');
-
+        <div class="ticket-chip-body">${t.order.drink.name.split(' ')[0]} · ${t.order.snack.icon}</div>
+      </div>
+    `).join('');
     list.querySelectorAll('.ticket-chip').forEach((chip) => {
-      chip.addEventListener('click', () => {
-        state.selectedTicketId = Number(chip.dataset.ticket);
-        AUDIO.clink();
-        renderTicketRail();
-        renderInspector();
-        updateServeSelect();
-      });
-      chip.addEventListener('dragstart', (e) => {
-        e.dataTransfer.setData('text/plain', `mini-ticket:${chip.dataset.ticket}`);
-      });
+      chip.addEventListener('click', () => selectTicket(Number(chip.dataset.ticket)));
+      chip.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', `mini-ticket:${chip.dataset.ticket}`));
     });
   }
 
@@ -449,57 +419,62 @@
       box.className = '';
       box.draggable = false;
       box.innerHTML = SVG.renderVisualTicket(state.writingTicket, state.writingStep);
-      return;
+    } else {
+      const t = state.tickets.find((x) => x.id === state.selectedTicketId);
+      if (!t) {
+        box.className = 'inspector-empty';
+        box.draggable = false;
+        box.innerHTML = '<div class="empty-ticket-hint">📋<br/>Toma un pedido o toca un ticket de la cuerda</div>';
+      } else {
+        box.className = '';
+        box.draggable = true;
+        box.innerHTML = SVG.renderVisualTicket(t, 4);
+      }
     }
-
-    const t = state.tickets.find((x) => x.id === state.selectedTicketId);
-    if (!t) {
-      box.className = 'inspector-empty';
-      box.draggable = false;
-      box.innerHTML = '<div class="empty-ticket-hint">📋<br/>Toma un pedido o arrastra un ticket de la cuerda</div>';
-      return;
-    }
-
-    box.className = '';
-    box.draggable = true;
-    box.innerHTML = SVG.renderVisualTicket(t, 4);
+    renderGaugeTicks();
   }
 
   // ========================
-  // STATION 2: OPTIC DRINKS
+  // ESTACIÓN 2: TRAGOS
   // ========================
-  function buildDrinkPickers() {
+  function renderGlassPicker() {
     const gp = $('glass-picker');
-    gp.innerHTML = DATA.glasses.map((g) => `
-      <button class="pick-btn" data-glass="${g.id}">
-        ${SVG.renderGlassIcon(g.id)}
-        <span>${g.name.split(' ')[1] || g.name}</span>
-      </button>
-    `).join('');
-    gp.querySelectorAll('[data-glass]').forEach((b) => {
+    gp.innerHTML = DATA.glasses.map((g) => {
+      const ok = U('glasses', g.id);
+      return `
+        <button class="pick-btn ${ok ? '' : 'locked'}" data-glass="${g.id}" ${ok ? '' : 'disabled'}>
+          ${SVG.renderGlassIcon(g.id)}
+          <span>${ok ? g.name : '🔒 Día ' + g.unlock}</span>
+        </button>`;
+    }).join('');
+    gp.querySelectorAll('[data-glass]:not([disabled])').forEach((b) => {
       b.addEventListener('click', () => {
         state.drinkDraft.glass = b.dataset.glass;
         AUDIO.clink();
         renderDrinkDraft();
       });
     });
+  }
 
+  function stopPour() {
+    clearInterval(pourInterval);
+    document.querySelectorAll('.jar-btn').forEach((b) => b.classList.remove('pouring'));
+    const stream = $('pour-stream');
+    if (stream) stream.classList.remove('active');
+  }
+
+  function renderLiquidRack() {
     const lp = $('liquid-picker');
-    lp.innerHTML = DATA.liquids.map((l) => `
-      <button class="optic-btn" data-liquid="${l.id}" data-color="${l.color}">
-        ${SVG.renderOpticDispenser(l, false)}
-        <span>${l.name.split(' ')[0]}</span>
-      </button>
-    `).join('');
+    lp.innerHTML = DATA.liquids.map((l) => {
+      const ok = U('liquids', l.id);
+      return `
+        <button class="jar-btn ${ok ? '' : 'locked'}" data-liquid="${l.id}" data-color="${l.color}" ${ok ? '' : 'disabled'}>
+          ${SVG.renderJar(l, !ok, l.unlock)}
+          <span>${ok ? l.name.split(' ')[0] : '???'}</span>
+        </button>`;
+    }).join('');
 
-    const stopPour = () => {
-      clearInterval(pourInterval);
-      lp.querySelectorAll('.optic-btn').forEach((btn) => btn.classList.remove('pouring'));
-      const stream = $('pour-stream');
-      if (stream) stream.classList.remove('active');
-    };
-
-    lp.querySelectorAll('[data-liquid]').forEach((b) => {
+    lp.querySelectorAll('[data-liquid]:not([disabled])').forEach((b) => {
       const startPour = () => {
         if (!state.drinkDraft.glass) return;
         b.classList.add('pouring');
@@ -508,12 +483,14 @@
         stream.classList.add('active');
         pourLiquid(b.dataset.liquid);
         clearInterval(pourInterval);
-        pourInterval = setInterval(() => pourLiquid(b.dataset.liquid), 90);
+        pourInterval = setInterval(() => pourLiquid(b.dataset.liquid), 100);
       };
-
       b.addEventListener('mousedown', startPour);
       b.addEventListener('touchstart', (e) => { e.preventDefault(); startPour(); });
     });
+  }
+
+  function setupDrinkControls() {
     window.addEventListener('mouseup', stopPour);
     window.addEventListener('touchend', stopPour);
 
@@ -524,11 +501,11 @@
       renderDrinkDraft();
     });
 
-    const btnShake = $('btn-shake');
     const shakerEl = $('shaker-machine');
     const doShake = () => {
+      if (!U('feature', 'shaker')) return;
       if (!state.drinkDraft.glass || state.drinkDraft.layers.length === 0) return;
-      state.drinkDraft.shakePct = Math.min(100, state.drinkDraft.shakePct + 12);
+      state.drinkDraft.shakePct = Math.min(100, state.drinkDraft.shakePct + 8);
       shakerEl.classList.add('shaking');
       AUDIO.shake();
       renderDrinkDraft();
@@ -537,10 +514,10 @@
       clearInterval(shakeInterval);
       shakerEl.classList.remove('shaking');
     };
-    btnShake.addEventListener('mousedown', () => {
+    $('btn-shake').addEventListener('mousedown', () => {
       doShake();
       clearInterval(shakeInterval);
-      shakeInterval = setInterval(doShake, 110);
+      shakeInterval = setInterval(doShake, 120);
     });
     window.addEventListener('mouseup', stopShake);
     window.addEventListener('touchend', stopShake);
@@ -570,14 +547,10 @@
   function pourLiquid(liquidId) {
     const total = state.drinkDraft.layers.reduce((acc, l) => acc + l.amount, 0);
     if (total >= 100) return;
-
-    const add = Math.min(5, 100 - total);
+    const add = Math.min(3, 100 - total);
     const last = state.drinkDraft.layers[state.drinkDraft.layers.length - 1];
-    if (last && last.id === liquidId) {
-      last.amount += add;
-    } else {
-      state.drinkDraft.layers.push({ id: liquidId, amount: add });
-    }
+    if (last && last.id === liquidId) last.amount += add;
+    else state.drinkDraft.layers.push({ id: liquidId, amount: add });
     AUDIO.pour();
     renderDrinkDraft();
   }
@@ -587,6 +560,22 @@
     renderDrinkDraft();
   }
 
+  function renderGaugeTicks() {
+    const el = $('gauge-ticks');
+    if (!el) return;
+    const t = state.tickets.find((x) => x.id === state.selectedTicketId);
+    if (!t) { el.innerHTML = ''; return; }
+    let cum = 0;
+    const html = [];
+    t.order.drink.ingredients.forEach((ing, i, arr) => {
+      cum += ing.pct;
+      if (i === arr.length - 1) return;
+      const liq = DATA.liquids.find((l) => l.id === ing.id);
+      html.push(`<div class="gauge-tick" style="bottom:${cum}%"><span style="background:${liq.color}"></span></div>`);
+    });
+    el.innerHTML = html.join('');
+  }
+
   function renderDrinkDraft() {
     const d = state.drinkDraft;
     document.querySelectorAll('#glass-picker [data-glass]').forEach((b) => {
@@ -594,81 +583,63 @@
     });
 
     const total = d.layers.reduce((a, b) => a + b.amount, 0);
-    $('pour-star-fill').style.width = `${total}%`;
+    $('pour-star-fill').style.height = `${total}%`;
     $('pour-pct-label').textContent = `${total}%`;
 
     $('ice-status').textContent = d.ice ? 'Con hielo 🧊' : 'Sin hielo';
     $('shake-fill').style.width = `${d.shakePct}%`;
-    $('shake-status').textContent = d.shakePct === 0
-      ? 'Sin agitar'
-      : d.shakePct >= 55 && d.shakePct <= 85
-        ? '★ ¡Agitado perfecto!'
-        : d.shakePct > 85
-          ? '¡Muy agitado!'
-          : 'Agitando...';
+    $('shake-status').textContent = d.shakePct === 0 ? 'Sin agitar'
+      : d.shakePct >= 55 && d.shakePct <= 85 ? '★ ¡Agitado perfecto!'
+      : d.shakePct > 85 ? '¡Muy agitado!' : 'Agitando...';
 
-    $('drink-preview-wrap').innerHTML = SVG.renderDrink({
-      glass: d.glass,
-      ice: d.ice,
-      layers: d.layers,
-      garnish: 'none'
-    });
+    $('drink-preview-wrap').innerHTML = SVG.renderDrink({ glass: d.glass, ice: d.ice, layers: d.layers, garnish: 'none' });
 
     if (!d.glass) {
       $('drink-layers-summary').textContent = 'Elige un vaso ⬅';
     } else if (d.layers.length === 0) {
-      $('drink-layers-summary').textContent = 'Mantén presionada una botella arriba';
+      $('drink-layers-summary').textContent = 'Mantén presionado un tarro de arriba';
     } else {
-      const desc = d.layers.map((l) => {
+      $('drink-layers-summary').textContent = d.layers.map((l) => {
         const name = DATA.liquids.find((x) => x.id === l.id)?.name.split(' ')[0] || l.id;
         return `${name} ${l.amount}%`;
       }).join(' + ');
-      $('drink-layers-summary').textContent = desc;
     }
   }
 
   // ========================
-  // STATION 3: DEEP FRYER
+  // ESTACIÓN 3: FREIDORA
   // ========================
-  function buildCookPickers() {
+  function renderSnackBins() {
     const sp = $('snack-picker');
-    sp.innerHTML = DATA.snacks.map((s) => `
-      <div class="snack-bin" data-snack="${s.id}" draggable="true">
-        ${SVG.renderSnack(s.id, 'raw', 'none')}
-        <span>${s.name}</span>
-      </div>
-    `).join('');
+    sp.innerHTML = DATA.snacks.map((s) => {
+      const ok = U('snacks', s.id);
+      return `
+        <div class="snack-bin ${ok ? '' : 'locked'}" data-snack="${s.id}" draggable="${ok}">
+          ${ok ? SVG.renderSnack(s.id, 'raw', 'none') : '<div style="font-size:1.8rem;height:44px;line-height:44px;">🔒</div>'}
+          <span>${ok ? s.name : '???'}</span>
+          ${ok ? '' : `<span class="lock-tag">Día ${s.unlock}</span>`}
+        </div>`;
+    }).join('');
 
-    sp.querySelectorAll('.snack-bin').forEach((bin) => {
+    sp.querySelectorAll('.snack-bin:not(.locked)').forEach((bin) => {
       bin.addEventListener('click', () => startCooking(bin.dataset.snack));
-      bin.addEventListener('dragstart', (e) => {
-        e.dataTransfer.setData('text/plain', `snack:${bin.dataset.snack}`);
-      });
+      bin.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', `snack:${bin.dataset.snack}`));
     });
+  }
 
+  function setupFryerControls() {
     [0, 1].forEach((idx) => {
       const slotEl = $(`fryer-${idx}`);
-      slotEl.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        slotEl.classList.add('drag-over');
-      });
-      slotEl.addEventListener('dragleave', () => {
-        slotEl.classList.remove('drag-over');
-      });
+      slotEl.addEventListener('dragover', (e) => { e.preventDefault(); slotEl.classList.add('drag-over'); });
+      slotEl.addEventListener('dragleave', () => slotEl.classList.remove('drag-over'));
       slotEl.addEventListener('drop', (e) => {
         e.preventDefault();
         slotEl.classList.remove('drag-over');
         const payload = e.dataTransfer.getData('text/plain');
-        if (payload.startsWith('snack:')) {
-          startCooking(payload.split(':')[1], idx);
-        }
+        if (payload.startsWith('snack:')) startCooking(payload.split(':')[1], idx);
       });
-
       $(`fryer-pull-${idx}`).addEventListener('click', () => pullFryer(idx));
-      $(`fryer-trash-${idx}`).addEventListener('click', () => {
-        AUDIO.trash();
-        resetFryer(idx);
-      });
+      $(`fryer-trash-${idx}`).addEventListener('click', () => { AUDIO.trash(); resetFryer(idx); });
     });
   }
 
@@ -678,15 +649,9 @@
       slotIdx = state.fryers.findIndex((f) => f.state === 'idle');
     }
     if (slotIdx === -1) return;
-
     const snack = DATA.snacks.find((s) => s.id === snackId);
     const speedMult = state.upgrades.has('fast_fryer') ? 0.75 : 1;
-    state.fryers[slotIdx] = {
-      snackId,
-      progress: 0,
-      cookTime: snack.cookTime * speedMult,
-      state: 'cooking'
-    };
+    state.fryers[slotIdx] = { snackId, progress: 0, cookTime: snack.cookTime * speedMult, state: 'cooking' };
     AUDIO.clink();
     renderFryers();
   }
@@ -694,13 +659,8 @@
   function pullFryer(idx) {
     const f = state.fryers[idx];
     if (f.state === 'idle') return;
-
     const cookState = f.progress < 58 ? 'raw' : f.progress <= 82 ? 'perfect' : 'burnt';
-    state.tray.snack = {
-      snackId: f.snackId,
-      cookState,
-      sauce: 'none'
-    };
+    state.tray.snack = { snackId: f.snackId, cookState, sauce: 'none' };
     AUDIO.ding();
     resetFryer(idx);
     renderServeTray();
@@ -709,7 +669,7 @@
   }
 
   function resetFryer(idx) {
-    state.fryers[idx] = { snackId: null, progress: 0, cookTime: 6, state: 'idle' };
+    state.fryers[idx] = { snackId: null, progress: 0, cookTime: 11, state: 'idle' };
     renderFryers();
     updateHUD();
   }
@@ -718,13 +678,12 @@
     state.fryers.forEach((f, idx) => {
       const slotEl = $(`fryer-${idx}`);
       const visEl = $(`fryer-visual-${idx}`);
-      const clockEl = $(`fryer-clock-${idx}`);
       const stateEl = $(`fryer-state-${idx}`);
       const pullBtn = $(`fryer-pull-${idx}`);
       const trashBtn = $(`fryer-trash-${idx}`);
 
       slotEl.classList.remove('cooking', 'perfect', 'burnt');
-      clockEl.innerHTML = SVG.renderCircularClock(f.progress, f.state);
+      $(`fryer-clock-${idx}`).innerHTML = SVG.renderCircularClock(f.progress, f.state);
 
       if (f.state === 'idle') {
         visEl.innerHTML = 'Vacía';
@@ -732,75 +691,68 @@
         pullBtn.disabled = true;
         trashBtn.disabled = true;
       } else {
-        const cookVisual = f.progress < 58 ? 'raw' : f.progress <= 82 ? 'perfect' : 'burnt';
-        visEl.innerHTML = SVG.renderSnack(f.snackId, cookVisual, 'none');
+        const v = f.progress < 58 ? 'raw' : f.progress <= 82 ? 'perfect' : 'burnt';
+        visEl.innerHTML = SVG.renderSnack(f.snackId, v, 'none');
         pullBtn.disabled = false;
         trashBtn.disabled = false;
-
-        if (f.state === 'ready') {
-          slotEl.classList.add('cooking', 'perfect');
-          stateEl.textContent = '★ ¡PUNTO JUSTO!';
-        } else if (f.state === 'burnt') {
-          slotEl.classList.add('burnt');
-          stateEl.textContent = '🔥 ¡SE QUEMÓ!';
-        } else {
-          slotEl.classList.add('cooking');
-          stateEl.textContent = '⏳ Friendo...';
-        }
+        if (f.state === 'ready') { slotEl.classList.add('cooking', 'perfect'); stateEl.textContent = '★ ¡PUNTO JUSTO!'; }
+        else if (f.state === 'burnt') { slotEl.classList.add('burnt'); stateEl.textContent = '🔥 ¡SE QUEMÓ!'; }
+        else { slotEl.classList.add('cooking'); stateEl.textContent = '⏳ Friendo...'; }
       }
     });
   }
 
   // ========================
-  // STATION 4: BUILD & SPIKE
+  // ESTACIÓN 4: ARMAR
   // ========================
   function playToppingDropFx(icon) {
     const fx = $('topping-drop-fx');
-    if (!fx) return;
     fx.textContent = icon;
     fx.classList.remove('active');
     void fx.offsetWidth;
     fx.classList.add('active');
   }
 
-  function buildServePickers() {
+  function renderServePickers() {
     const gp = $('garnish-picker');
-    gp.innerHTML = DATA.garnishes.map((g) => `
-      <button class="pick-btn" data-garnish="${g.id}" title="${g.name}">
-        <span style="font-size:1.25rem;">${g.icon}</span>
-        <span>${g.name.split(' ')[0]}</span>
-      </button>
-    `).join('');
-    gp.querySelectorAll('[data-garnish]').forEach((b) => {
+    gp.innerHTML = DATA.garnishes.map((g) => {
+      const ok = U('garnishes', g.id);
+      return `
+        <button class="pick-btn ${ok ? '' : 'locked'}" data-garnish="${g.id}" ${ok ? '' : 'disabled'}>
+          <span style="font-size:1.25rem;">${ok ? g.icon : '🔒'}</span>
+          <span>${ok ? g.name.split(' ')[0] : 'Día ' + g.unlock}</span>
+        </button>`;
+    }).join('');
+    gp.querySelectorAll('[data-garnish]:not([disabled])').forEach((b) => {
       b.addEventListener('click', () => {
         if (!state.tray.drink) return;
-        const gObj = DATA.garnishes.find((g) => g.id === b.dataset.garnish);
-        state.tray.drink.garnish = b.dataset.garnish;
+        const g = DATA.garnishes.find((x) => x.id === b.dataset.garnish);
+        state.tray.drink.garnish = g.id;
         AUDIO.clink();
-        if (gObj && gObj.id !== 'none') playToppingDropFx(gObj.icon);
+        if (g.id !== 'none') playToppingDropFx(g.icon);
         renderServeTray();
       });
     });
 
     const sp = $('sauce-picker');
-    sp.innerHTML = DATA.sauces.map((s) => `
-      <button class="pick-btn" data-sauce="${s.id}" title="${s.name}">
-        ${SVG.renderSqueezeBottle(s)}
-        <span>${s.name.split(' ')[0]}</span>
-      </button>
-    `).join('');
-    sp.querySelectorAll('[data-sauce]').forEach((b) => {
+    sp.innerHTML = DATA.sauces.map((s) => {
+      const ok = U('sauces', s.id);
+      return `
+        <button class="pick-btn ${ok ? '' : 'locked'}" data-sauce="${s.id}" ${ok ? '' : 'disabled'}>
+          ${ok ? SVG.renderSqueezeBottle(s) : '<div style="font-size:1.4rem;height:48px;line-height:48px;">🔒</div>'}
+          <span>${ok ? s.name.split(' ')[0] : 'Día ' + s.unlock}</span>
+        </button>`;
+    }).join('');
+    sp.querySelectorAll('[data-sauce]:not([disabled])').forEach((b) => {
       b.addEventListener('click', () => {
         if (!state.tray.snack) return;
-        const sObj = DATA.sauces.find((s) => s.id === b.dataset.sauce);
-        state.tray.snack.sauce = b.dataset.sauce;
+        const s = DATA.sauces.find((x) => x.id === b.dataset.sauce);
+        state.tray.snack.sauce = s.id;
         AUDIO.pour();
-        if (sObj && sObj.id !== 'none') playToppingDropFx(sObj.icon);
+        if (s.id !== 'none') playToppingDropFx(s.icon);
         renderServeTray();
       });
     });
-
-    $('btn-serve-combo').addEventListener('click', serveCombo);
   }
 
   function updateServeSelect() {
@@ -810,21 +762,15 @@
       return;
     }
     sel.innerHTML = state.tickets.map((t) =>
-      `<option value="${t.id}">#${String(t.id).padStart(2, '0')} ${t.customer.name}</option>`
-    ).join('');
-    if (state.selectedTicketId) {
-      sel.value = String(state.selectedTicketId);
-    }
+      `<option value="${t.id}">#${String(t.id).padStart(2, '0')} ${t.customer.name}</option>`).join('');
+    if (state.selectedTicketId) sel.value = String(state.selectedTicketId);
   }
 
   function renderServeTray() {
-    $('tray-drink-preview').innerHTML = state.tray.drink
-      ? SVG.renderDrink(state.tray.drink)
-      : 'Sin trago<br/>(Ve a 🍸)';
-
+    $('tray-drink-preview').innerHTML = state.tray.drink ? SVG.renderDrink(state.tray.drink) : 'Sin trago<br/>(ve a 🍺)';
     $('tray-snack-preview').innerHTML = state.tray.snack
       ? SVG.renderSnack(state.tray.snack.snackId, state.tray.snack.cookState, state.tray.snack.sauce)
-      : 'Sin snack<br/>(Ve a 🍟)';
+      : 'Sin snack<br/>(ve a 🍟)';
 
     document.querySelectorAll('#garnish-picker [data-garnish]').forEach((b) => {
       b.classList.toggle('selected', state.tray.drink?.garnish === b.dataset.garnish);
@@ -834,12 +780,11 @@
     });
 
     updateServeSelect();
-    const canServe = Boolean(state.tray.drink && state.tray.snack && state.tickets.length > 0);
-    $('btn-serve-combo').disabled = !canServe;
+    $('btn-serve-combo').disabled = !(state.tray.drink && state.tray.snack && state.tickets.length > 0);
   }
 
   // ========================
-  // SCORING & JUDGING SCENE
+  // PUNTAJE Y EVALUACIÓN
   // ========================
   function scoreDrink(served, expected) {
     let pts = 0;
@@ -849,24 +794,19 @@
 
     const expMap = {};
     expected.ingredients.forEach((i) => { expMap[i.id] = i.pct; });
-
     const servedMap = {};
-    served.layers.forEach((l) => {
-      servedMap[l.id] = (servedMap[l.id] || 0) + l.amount;
-    });
+    served.layers.forEach((l) => { servedMap[l.id] = (servedMap[l.id] || 0) + l.amount; });
 
-    let diffSum = 0;
-    const allKeys = new Set([...Object.keys(expMap), ...Object.keys(servedMap)]);
-    allKeys.forEach((k) => {
-      diffSum += Math.abs((expMap[k] || 0) - (servedMap[k] || 0));
+    let diff = 0;
+    new Set([...Object.keys(expMap), ...Object.keys(servedMap)]).forEach((k) => {
+      diff += Math.abs((expMap[k] || 0) - (servedMap[k] || 0));
     });
-    const ingScore = Math.max(0, 45 - diffSum * 0.35);
-    pts += ingScore;
+    pts += Math.max(0, 45 - diff * 0.35);
     return Math.round(Math.min(100, pts));
   }
 
-  function scoreSnack(served, expectedSnack) {
-    if (served.snackId !== expectedSnack.id) return 15;
+  function scoreSnack(served, expected) {
+    if (served.snackId !== expected.id) return 15;
     if (served.cookState === 'perfect') return 100;
     if (served.cookState === 'raw') return 55;
     return 25;
@@ -884,22 +824,21 @@
     const waitScore = Math.max(20, Math.round(100 - (ticket.waitTime / ticket.maxWait) * 60));
     const drinkScore = scoreDrink(servedDrink, ticket.order.drink);
     const snackScore = scoreSnack(servedSnack, ticket.order.snack);
-
     let decoScore = 0;
     if (servedDrink.garnish === ticket.order.garnish) decoScore += 50;
     if (servedSnack.sauce === ticket.order.sauce) decoScore += 50;
 
-    const totalScore = Math.round((waitScore * 0.2) + (drinkScore * 0.35) + (snackScore * 0.3) + (decoScore * 0.15));
+    const totalScore = Math.round(waitScore * 0.2 + drinkScore * 0.35 + snackScore * 0.3 + decoScore * 0.15);
     let tip = Math.max(2, Math.round((totalScore / 100) * 18));
     if (state.upgrades.has('tip_jar') && totalScore >= 80) tip += 5;
 
     state.money += tip;
+    state.points += totalScore;
     state.customersServed++;
     state.dayScores.push(totalScore);
 
     state.tray = { drink: null, snack: null };
-    if (state.tickets.length > 0) state.selectedTicketId = state.tickets[0].id;
-    else state.selectedTicketId = null;
+    state.selectedTicketId = state.tickets.length > 0 ? state.tickets[0].id : null;
 
     AUDIO.ding();
     updateHUD();
@@ -907,14 +846,7 @@
     renderInspector();
     renderServeTray();
 
-    showEvaluationModal(ticket.customer, servedDrink, servedSnack, {
-      waitScore,
-      drinkScore,
-      snackScore,
-      decoScore,
-      totalScore,
-      tip
-    });
+    showEvaluationModal(ticket.customer, servedDrink, servedSnack, { waitScore, drinkScore, snackScore, decoScore, totalScore, tip });
   }
 
   function showEvaluationModal(customer, servedDrink, servedSnack, res) {
@@ -923,10 +855,7 @@
     avatarEl.classList.remove('jumping');
     avatarEl.innerHTML = SVG.renderFliplineCharacter(customer, 'inspecting', false);
 
-    $('eval-tray-preview').innerHTML = `
-      ${SVG.renderDrink(servedDrink)}
-      ${SVG.renderSnack(servedSnack.snackId, servedSnack.cookState, servedSnack.sauce)}
-    `;
+    $('eval-tray-preview').innerHTML = `${SVG.renderDrink(servedDrink)}${SVG.renderSnack(servedSnack.snackId, servedSnack.cookState, servedSnack.sauce)}`;
     $('eval-title').textContent = `${customer.name} está probando tu combo...`;
     $('eval-quote').textContent = '💭 ...';
     $('eval-score').textContent = '--%';
@@ -935,75 +864,59 @@
 
     const rows = [
       { label: '⏱️ ESPERA', val: res.waitScore },
-      { label: '🍸 TRAGO', val: res.drinkScore },
+      { label: '🍺 TRAGO', val: res.drinkScore },
       { label: '🍟 FRITURA', val: res.snackScore },
       { label: '🍋 ARMADO', val: res.decoScore }
     ];
     $('eval-breakdown').innerHTML = rows.map((r, i) => `
       <div class="eval-bar-row">
-        <div class="eval-bar-label">
-          <span>${r.label}</span>
-          <span id="eval-pct-${i}">0%</span>
-        </div>
-        <div class="eval-bar-track">
-          <div class="eval-bar-fill" id="eval-fill-${i}" style="width:0%;"></div>
-        </div>
-      </div>
-    `).join('');
+        <div class="eval-bar-label"><span>${r.label}</span><span id="eval-pct-${i}">0%</span></div>
+        <div class="eval-bar-track"><div class="eval-bar-fill" id="eval-fill-${i}" style="width:0%;"></div></div>
+      </div>`).join('');
 
     $('modal-eval').classList.remove('hidden');
 
     evalTimeout = setTimeout(() => {
       const mood = res.totalScore >= 75 ? 'happy' : res.totalScore >= 45 ? 'neutral' : 'angry';
       const quotes = {
-        happy: ['"¡Tremendo combo! ¡El mejor bar del bunker!"', '"¡En su punto exacto! ¡Aquí tienes tu propina!"'],
-        neutral: ['"Estuvo bien, aunque se puede pulir un poquito."', '"Safó bastante bien, ¡gracias!"'],
-        angry: ['"Mmm... esto no era exactamente lo que pedí."', '"Un poco lento o pasado, che..."']
+        happy: ['"¡Tremendo combo! ¡El mejor bar del bunker!"', '"¡En su punto exacto! Aquí va tu propina."'],
+        neutral: ['"Estuvo bien, se puede pulir un poquito."', '"Safó bastante bien, ¡gracias!"'],
+        angry: ['"Mmm... esto no era lo que pedí."', '"Un poco lento o pasado, che..."']
       };
-      const quoteList = quotes[mood];
-
       avatarEl.innerHTML = SVG.renderFliplineCharacter(customer, mood, false);
       if (mood === 'happy') avatarEl.classList.add('jumping');
-
       $('eval-title').textContent = `${customer.name} calificó tu servicio`;
-      $('eval-quote').textContent = quoteList[Math.floor(Math.random() * quoteList.length)];
+      $('eval-quote').textContent = pickRandom(quotes[mood]);
       $('eval-score').textContent = `${res.totalScore}%`;
       $('eval-tip').textContent = `+$${res.tip}`;
       $('eval-tip-jar').innerHTML = SVG.renderTipJar(res.tip);
-
       rows.forEach((r, i) => {
-        const fill = $(`eval-fill-${i}`);
-        const pct = $(`eval-pct-${i}`);
-        if (fill) fill.style.width = `${r.val}%`;
-        if (pct) pct.textContent = `${r.val}%`;
+        $(`eval-fill-${i}`).style.width = `${r.val}%`;
+        $(`eval-pct-${i}`).textContent = `${r.val}%`;
       });
-
       AUDIO.cash();
-    }, 650);
+    }, 900);
   }
 
   // ========================
-  // RECIPE BOOK & DAY END
+  // RECETARIO Y FIN DE DÍA
   // ========================
   function openRecipeBook() {
     const list = $('recipe-book-list');
-    list.innerHTML = DATA.drinks.map((d) => {
+    const known = DATA.drinks.filter((d) => U('drinks', d.id));
+    list.innerHTML = known.map((d) => {
       const glass = DATA.glasses.find((g) => g.id === d.glass)?.name;
       const garnish = DATA.garnishes.find((g) => g.id === d.defaultGarnish);
-      const ings = d.ingredients.map((i) => {
-        const liq = DATA.liquids.find((l) => l.id === i.id);
-        return `${liq.name} ${i.pct}%`;
-      }).join(' • ');
+      const ings = d.ingredients.map((i) => `${DATA.liquids.find((l) => l.id === i.id).name} ${i.pct}%`).join(' • ');
       return `
         <div class="recipe-card">
-          <h4>🍸 ${d.name}</h4>
+          <h4>🍺 ${d.name}</h4>
           <div>Vaso: <strong>${glass}</strong></div>
           <div>Hielo: ${d.ice ? 'Sí 🧊' : 'No'} | ${d.shaken ? 'Agitado ★' : 'Directo'}</div>
           <div>Mezcla: ${ings}</div>
           <div>Deco: ${garnish.icon} ${garnish.name}</div>
-        </div>
-      `;
-    }).join('');
+        </div>`;
+    }).join('') + `<div class="recipe-card" style="opacity:.6">🔒 Más recetas se desbloquean jugando.</div>`;
     $('modal-recipes').classList.remove('hidden');
   }
 
@@ -1012,10 +925,21 @@
     state.running = false;
 
     const avg = state.dayScores.length
-      ? Math.round(state.dayScores.reduce((a, b) => a + b, 0) / state.dayScores.length)
-      : 0;
+      ? Math.round(state.dayScores.reduce((a, b) => a + b, 0) / state.dayScores.length) : 0;
     $('end-day-num').textContent = state.day;
-    $('end-day-summary').textContent = `Atendiste a los ${state.customersPerDay} clientes con un promedio de ${avg}%. Tienes $${state.money} en caja.`;
+    $('end-day-summary').textContent = `Atendiste a ${state.customersPerDay} clientes con promedio ${avg}%. Puntos totales: ${state.points}. Caja: $${state.money}.`;
+
+    const now = PROG.unlockedIds(state.day, state.points);
+    const next = PROG.unlockedIds(state.day + 1, state.points);
+    const fresh = [...next].filter((k) => !now.has(k));
+    const box = $('new-unlocks');
+    if (fresh.length) {
+      box.className = 'new-unlocks';
+      box.innerHTML = `<h3>🎉 ¡Nuevo para mañana!</h3><ul>${fresh.map((k) => `<li>${PROG.labelFor(k)}</li>`).join('')}</ul>`;
+    } else {
+      box.className = 'new-unlocks empty';
+      box.textContent = 'Mañana no hay ingredientes nuevos. Suma más puntos sirviendo mejor para desbloquear más.';
+    }
 
     renderShop();
     $('modal-day-end').classList.remove('hidden');
@@ -1033,10 +957,8 @@
           <button class="btn-primary btn-sm" data-buy="${u.id}" ${owned || !canBuy ? 'disabled' : ''}>
             ${owned ? '✅ Comprado' : `Comprar ($${u.cost})`}
           </button>
-        </div>
-      `;
+        </div>`;
     }).join('');
-
     list.querySelectorAll('[data-buy]').forEach((b) => {
       b.addEventListener('click', () => {
         const upg = DATA.upgrades.find((x) => x.id === b.dataset.buy);
@@ -1051,7 +973,7 @@
   }
 
   // ========================
-  // MAIN GAME LOOP
+  // LOOP
   // ========================
   function loop(now) {
     const dt = Math.min(0.1, (now - lastFrame) / 1000);
@@ -1061,23 +983,17 @@
       state.spawnTimer -= dt;
       if (state.spawnTimer <= 0) {
         spawnCustomer();
-        state.spawnTimer = 6.5;
+        state.spawnTimer = Math.max(9, 18 - state.day);
       }
 
       if (state.waitingCustomers.length > 0) {
         state.waitingCustomers.forEach((c) => {
-          if (!c.takingOrder) {
-            c.patience = Math.max(0, c.patience - dt);
-          }
+          if (!c.takingOrder) c.patience = Math.max(0, c.patience - dt);
         });
-        if (state.activeStation === 'order') {
-          updateCustomerPatienceDOM();
-        }
+        if (state.activeStation === 'order') updateCustomerPatienceDOM();
       }
 
-      state.tickets.forEach((t) => {
-        t.waitTime += dt;
-      });
+      state.tickets.forEach((t) => { t.waitTime += dt; });
       if (state.tickets.length > 0 && Math.floor(now / 1000) !== Math.floor((now - dt * 1000) / 1000)) {
         updateTicketTimesDOM();
       }
@@ -1085,11 +1001,11 @@
       let fryerUpdated = false;
       state.fryers.forEach((f) => {
         if (f.state !== 'idle') {
-          const prevState = f.state;
+          const prev = f.state;
           f.progress = Math.min(100, f.progress + (100 / f.cookTime) * dt);
           if (f.progress >= 58 && f.progress <= 82) {
             f.state = 'ready';
-            if (prevState !== 'ready') AUDIO.fryReady();
+            if (prev !== 'ready') AUDIO.fryReady();
           } else if (f.progress > 82) {
             f.state = 'burnt';
           }
@@ -1101,7 +1017,6 @@
         updateHUD();
       }
     }
-
     requestAnimationFrame(loop);
   }
 

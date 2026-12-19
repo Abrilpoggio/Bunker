@@ -558,7 +558,42 @@ window.BUNKER_SVG = (() => {
     `;
   }
 
+  // Tarro de ingrediente con etiqueta (estilo Papa's). locked => silueta con candado.
+  function renderJar(l, locked = false, unlockDay = 1) {
+    const uid = 'jar_' + Math.random().toString(36).slice(2, 6);
+    const base = locked ? '#52525b' : l.color;
+    const dark = shadeHex(base, -40);
+    const light = shadeHex(base, 40);
+    return `
+      <svg width="52" height="80" viewBox="0 0 52 80" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="${uid}" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="${light}"/>
+            <stop offset="45%" stop-color="${base}"/>
+            <stop offset="100%" stop-color="${dark}"/>
+          </linearGradient>
+        </defs>
+        <!-- tapa -->
+        <rect x="9" y="2" width="34" height="10" rx="4" fill="${locked ? '#3f3f46' : '#64748b'}" stroke="#1a1412" stroke-width="2.6"/>
+        <rect x="12" y="4" width="28" height="3" rx="1.5" fill="rgba(255,255,255,0.35)"/>
+        <!-- cuerpo -->
+        <rect x="5" y="11" width="42" height="54" rx="11" fill="rgba(226,232,240,0.28)" stroke="#1a1412" stroke-width="3"/>
+        <!-- contenido -->
+        <path d="M8 24 L44 24 L44 54 Q44 62 36 62 L16 62 Q8 62 8 54 Z" fill="url(#${uid})"/>
+        <!-- etiqueta circular -->
+        <circle cx="26" cy="41" r="13" fill="#fffbeb" stroke="#1a1412" stroke-width="2.6"/>
+        <text x="26" y="45" font-size="${locked ? 11 : 9.5}" font-weight="900" fill="#1a1412" text-anchor="middle" font-family="sans-serif">${locked ? '🔒' : l.abbr}</text>
+        <!-- brillo -->
+        <rect x="9" y="16" width="4" height="40" rx="2" fill="rgba(255,255,255,0.55)"/>
+        <!-- pico -->
+        <path d="M21 65 L31 65 L29 74 L23 74 Z" fill="#cbd5e1" stroke="#1a1412" stroke-width="2.2" stroke-linejoin="round"/>
+        ${locked ? `<text x="26" y="79" font-size="8" font-weight="900" fill="#fde047" text-anchor="middle" font-family="sans-serif">DÍA ${unlockDay}</text>` : ''}
+      </svg>
+    `;
+  }
+
   return {
+    renderJar,
     renderFliplineCharacter,
     renderCustomer: renderFliplineCharacter,
     renderOpticDispenser,
