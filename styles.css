@@ -1763,3 +1763,13 @@ button:disabled {
   display: block;
   cursor: pointer;
 }
+
+/* ---- Pedidos Canvas full-bleed ---- */
+#station-order.theme-order {
+  padding: 0;
+}
+.order-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}

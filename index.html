@@ -44,28 +44,9 @@
     <main class="papa-stage">
       <div class="counter-viewport">
 
-        <!-- ESTACIÓN 1: PEDIDOS -->
+        <!-- ESTACIÓN 1: PEDIDOS (CANVAS PAPA'S) -->
         <section id="station-order" class="station active theme-order">
-          <div class="bar-scene">
-            <div class="bar-backdrop" aria-hidden="true">
-              <div class="bar-lamps"><div class="lamp"></div><div class="lamp"></div><div class="lamp"></div></div>
-              <div class="wall-neon">OPEN • BUNKER</div>
-              <div class="entrance-door"><div class="door-glass"></div><div class="door-knob"></div></div>
-              <div class="shelf-row">
-                <span class="shelf-bottle b1"></span><span class="shelf-bottle b2"></span><span class="shelf-bottle b3"></span>
-                <span class="shelf-bottle b4"></span><span class="shelf-bottle b5"></span><span class="shelf-bottle b6"></span>
-              </div>
-            </div>
-            <div class="order-floor">
-              <div id="bartender-slot" class="bartender-slot"></div>
-              <div id="customer-slots" class="customer-slots"></div>
-            </div>
-            <div class="wood-counter">
-              <div class="cash-register">🧾 CAJA</div>
-              <div class="counter-mat">BUNKER BAR</div>
-              <div class="counter-decor">🥜 🍋</div>
-            </div>
-          </div>
+          <canvas id="order-canvas" class="order-canvas"></canvas>
         </section>
 
         <!-- ESTACIÓN 2: TRAGOS -->
@@ -218,6 +199,7 @@
   <script src="js/data.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/svg.js"></script>
+  <script src="js/order-canvas.js"></script>
   <script src="js/fryer.js"></script>
   <script src="js/game.js"></script>
 </body>

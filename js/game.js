@@ -3,6 +3,7 @@
   const PROG = window.BUNKER_PROGRESS;
   const AUDIO = window.BUNKER_AUDIO;
   const SVG = window.BUNKER_SVG;
+  const ORDER = window.BUNKER_ORDER;
   const FRYER = window.BUNKER_FRYER;
 
   const state = {
@@ -99,20 +100,16 @@
     });
     $('btn-serve-combo').addEventListener('click', serveCombo);
     setupTicketDragAndDrop();
-    renderBartender();
-  }
-
-  function renderBartender() {
-    $('bartender-slot').innerHTML = `
-      <div class="bartender-tag">BARTENDER</div>
-      ${SVG.renderFliplineCharacter({ id: 'bartender', skin: '#f1c27d', hair: '#292524', shirt: '#1e293b', hat: 'none' }, 'neutral', true)}
-    `;
+    ORDER.init($('order-canvas'), {
+      onTakeOrder: (uid) => takeOrder(uid)
+    });
   }
 
   function switchStation(station) {
     state.activeStation = station;
     document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.station === station));
     document.querySelectorAll('.station').forEach((s) => s.classList.toggle('active', s.id === `station-${station}`));
+    if (station === 'order') ORDER.render();
     if (station === 'cook') FRYER.render();
   }
 
@@ -224,7 +221,7 @@
     });
 
     AUDIO.ding();
-    renderWaitingCustomers();
+    ORDER.syncCustomers(state.waitingCustomers);
     updateHUD();
   }
 
@@ -261,7 +258,7 @@
       { delay: 2700, step: 4, speech: `${garnishObj.icon} + ${sauceObj.icon} ¡Gracias!`, sfx: () => AUDIO.ding() }
     ];
 
-    renderWaitingCustomers();
+    ORDER.syncCustomers(state.waitingCustomers);
 
     steps.forEach((s) => {
       orderTimeouts.push(setTimeout(() => {
@@ -269,7 +266,6 @@
         entry.speech = s.speech;
         state.writingStep = s.step;
         s.sfx();
-        updateCustomerSpeechDOM(entry);
         renderInspector();
       }, s.delay));
     });
@@ -286,7 +282,7 @@
       state.writingStep = 0;
 
       AUDIO.clink();
-      renderWaitingCustomers();
+      ORDER.syncCustomers(state.waitingCustomers);
       renderTicketRail();
       renderInspector();
       updateServeSelect();
@@ -294,57 +290,8 @@
     }, 3600));
   }
 
-  function updateCustomerSpeechDOM(entry) {
-    const bubble = document.querySelector(`[data-speech-uid="${entry.uid}"]`);
-    if (bubble) {
-      bubble.textContent = entry.speech;
-      bubble.classList.toggle('hidden', !entry.speech);
-    }
-  }
-
-  function updateCustomerPatienceDOM() {
-    state.waitingCustomers.forEach((entry) => {
-      const fill = document.querySelector(`[data-patience-uid="${entry.uid}"]`);
-      if (!fill) return;
-      const pct = Math.max(0, Math.round((entry.patience / entry.maxPatience) * 100));
-      fill.style.width = `${pct}%`;
-      fill.style.backgroundColor = pct > 55 ? '#10b981' : pct > 25 ? '#f59e0b' : '#ef4444';
-
-      const desiredMood = entry.takingOrder ? 'talking' : (pct < 30 ? 'angry' : 'neutral');
-      if (entry.mood !== desiredMood) {
-        entry.mood = desiredMood;
-        const wrap = document.querySelector(`[data-avatar-uid="${entry.uid}"]`);
-        if (wrap) wrap.innerHTML = SVG.renderFliplineCharacter(entry.customer, desiredMood, false);
-      }
-    });
-  }
-
   function renderWaitingCustomers() {
-    const container = $('customer-slots');
-    if (state.waitingCustomers.length === 0) {
-      container.innerHTML = '<div class="bar-empty-hint">Esperando clientes en la puerta...</div>';
-      return;
-    }
-    container.innerHTML = state.waitingCustomers.map((entry) => {
-      const pct = Math.max(0, Math.round((entry.patience / entry.maxPatience) * 100));
-      const barColor = pct > 55 ? '#10b981' : pct > 25 ? '#f59e0b' : '#ef4444';
-      return `
-        <div class="customer-card" data-uid="${entry.uid}">
-          <div class="speech-bubble ${entry.speech ? '' : 'hidden'}" data-speech-uid="${entry.uid}">${entry.speech || ''}</div>
-          <div data-avatar-uid="${entry.uid}">${SVG.renderFliplineCharacter(entry.customer, entry.mood, false)}</div>
-          <div class="customer-hud-pill">
-            <div class="customer-name">${entry.customer.name}</div>
-            <div class="patience-bar"><div class="patience-fill" data-patience-uid="${entry.uid}" style="width:${pct}%;background:${barColor};"></div></div>
-            <button class="btn-primary btn-sm" data-take="${entry.uid}" ${entry.takingOrder ? 'disabled' : ''}>
-              ${entry.takingOrder ? '✍️ ...' : '💬 TOMAR PEDIDO'}
-            </button>
-          </div>
-        </div>
-      `;
-    }).join('');
-    container.querySelectorAll('[data-take]').forEach((btn) => {
-      btn.addEventListener('click', () => takeOrder(btn.dataset.take));
-    });
+    ORDER.syncCustomers(state.waitingCustomers);
   }
 
   // ========================
@@ -904,8 +851,9 @@
         state.waitingCustomers.forEach((c) => {
           if (!c.takingOrder) c.patience = Math.max(0, c.patience - dt);
         });
-        if (state.activeStation === 'order') updateCustomerPatienceDOM();
       }
+      ORDER.tick(dt);
+      if (state.activeStation === 'order') ORDER.render();
 
       state.tickets.forEach((t) => { t.waitTime += dt; });
       if (state.tickets.length > 0 && Math.floor(now / 1000) !== Math.floor((now - dt * 1000) / 1000)) {
