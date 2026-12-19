@@ -206,12 +206,30 @@ window.BUNKER_SERVE = (() => {
   }
 
   function drawTrayDrink(cx, by, drink) {
+    // Posavasos de corcho + servilleta doblada debajo del vaso
+    ctx.fillStyle = '#fef3c7';
+    ctx.strokeStyle = '#1a1412';
+    ctx.lineWidth = 2.2;
+    ctx.save();
+    ctx.translate(cx - 26, by + 2);
+    ctx.rotate(-0.12);
+    roundRect(-18, -14, 42, 28, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = '#b45309';
+    ctx.beginPath();
+    ctx.ellipse(cx, by + 3, 34, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
     if (!drink) {
-      ctx.fillStyle = 'rgba(255,255,255,0.45)';
-      ctx.font = '800 12px sans-serif';
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      ctx.font = '800 11.5px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('Sin trago', cx, by - 65);
-      ctx.font = '11px sans-serif';
+      ctx.font = '10.5px sans-serif';
       ctx.fillText('(ve a 🍺 TRAGOS)', cx, by - 48);
       return;
     }
@@ -255,10 +273,15 @@ window.BUNKER_SERVE = (() => {
     let curY = botY;
     const usableH = glassH - 6;
     let hasBeer = false;
+    let drawn = 0;
     drink.layers.forEach((layer) => {
       const liq = DATA.liquids.find((l) => l.id === layer.id) || { color: '#fff' };
       if (layer.id === 'cerveza') hasBeer = true;
-      const lh = (layer.amount / 100) * usableH;
+      const room = Math.max(0, 100 - drawn);
+      const amt = Math.min(layer.amount, room);
+      drawn += amt;
+      if (amt <= 0) return;
+      const lh = (amt / 100) * usableH;
       curY -= lh;
       ctx.fillStyle = liq.color;
       ctx.fillRect(cx - topW, curY, topW * 2, lh + 1);
@@ -277,22 +300,102 @@ window.BUNKER_SERVE = (() => {
       roundRect(cx - 18, iy, 16, 16, 3); ctx.fill(); ctx.stroke();
       roundRect(cx + 2, iy + 5, 16, 16, 3); ctx.fill(); ctx.stroke();
     }
+    // Brillo vidrio
+    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    ctx.fillRect(cx - topW / 2 + 7, topY + 6, 6, glassH - 12);
     ctx.restore();
+
+    // Sorbete rayado en tragos de vaso largo / corto
+    if (drink.glass !== 'pinta') {
+      ctx.save();
+      ctx.strokeStyle = '#1a1412';
+      ctx.lineWidth = 7;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - 10, topY + 18);
+      ctx.lineTo(cx - 22, topY - 22);
+      ctx.stroke();
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+      ctx.restore();
+    }
 
     trace();
     ctx.strokeStyle = '#1a1412';
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    // Decoración en el borde
-    if (drink.garnish && drink.garnish !== 'none') {
-      const gx = cx + topW / 2 - 4;
-      const gy = topY;
-      ctx.font = '24px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const gObj = DATA.garnishes.find((g) => g.id === drink.garnish);
-      if (gObj) ctx.fillText(gObj.icon, gx, gy);
+    // Borde superior del vaso
+    ctx.beginPath();
+    ctx.ellipse(cx, topY, topW / 2, 4.5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fill();
+    ctx.strokeStyle = '#1a1412';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    // Gotas de rebalse si se pasó del 100%
+    if (drink.overflow > 0) {
+      const topCol = drink.layers.length
+        ? (DATA.liquids.find((l) => l.id === drink.layers[drink.layers.length - 1].id)?.color || '#fbbf24')
+        : '#fbbf24';
+      ctx.strokeStyle = '#1a1412';
+      ctx.lineWidth = 6.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - topW / 2 + 4, topY + 2);
+      ctx.lineTo(cx - topW / 2 + 2, topY + 34);
+      ctx.stroke();
+      ctx.strokeStyle = topCol;
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+    }
+
+    // Decoración vectorial en el borde
+    const gx = cx + topW / 2 - 4;
+    const gy = topY;
+    if (drink.garnish === 'limon') {
+      ctx.save();
+      ctx.translate(gx, gy);
+      ctx.fillStyle = '#65a30d';
+      ctx.strokeStyle = '#1a1412';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.arc(0, 0, 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#bef264';
+      ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#f7fee7';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(-8, 0); ctx.lineTo(8, 0); ctx.moveTo(0, -8); ctx.lineTo(0, 8); ctx.stroke();
+      ctx.restore();
+    } else if (drink.garnish === 'cereza') {
+      ctx.strokeStyle = '#16a34a';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath(); ctx.moveTo(gx - 8, gy + 2); ctx.quadraticCurveTo(gx - 2, gy - 14, gx + 10, gy - 18); ctx.stroke();
+      ctx.fillStyle = '#e11d48';
+      ctx.strokeStyle = '#1a1412';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.arc(gx - 8, gy + 4, 8.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fda4af';
+      ctx.beginPath(); ctx.arc(gx - 11, gy + 1, 2.5, 0, Math.PI * 2); ctx.fill();
+    } else if (drink.garnish === 'menta') {
+      ctx.save();
+      ctx.translate(gx - 6, gy);
+      ctx.fillStyle = '#22c55e';
+      ctx.strokeStyle = '#1a1412';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.ellipse(-4, 0, 10, 5.5, -0.45, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#16a34a';
+      ctx.beginPath(); ctx.ellipse(5, -3, 9, 5, 0.35, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    } else if (drink.garnish === 'sombrilla') {
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath(); ctx.moveTo(gx - 12, gy + 18); ctx.lineTo(gx + 6, gy - 16); ctx.stroke();
+      ctx.fillStyle = '#ec4899';
+      ctx.strokeStyle = '#1a1412';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(gx - 8, gy - 14); ctx.quadraticCurveTo(gx + 10, gy - 28, gx + 22, gy - 4); ctx.closePath(); ctx.fill(); ctx.stroke();
     }
   }
 
@@ -307,18 +410,40 @@ window.BUNKER_SERVE = (() => {
       return;
     }
 
-    // Plato blanco ovalado
+    // Plato ovalado de porcelana con papel a cuadros rojo/blanco
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 33, 82, 27, 0, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.fillStyle = '#f8fafc';
     ctx.strokeStyle = '#1a1412';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.ellipse(cx, cy + 28, 72, 24, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy + 27, 80, 27, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#e2e8f0';
+
+    // Papel deli a cuadros dentro del plato
+    ctx.save();
     ctx.beginPath();
-    ctx.ellipse(cx, cy + 26, 52, 15, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy + 26, 63, 19, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
     ctx.fill();
+    ctx.clip();
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.28)';
+    for (let x = cx - 64; x < cx + 64; x += 14) {
+      ctx.fillRect(x, cy + 6, 7, 42);
+    }
+    for (let y = cy + 6; y < cy + 48; y += 10) {
+      ctx.fillRect(cx - 64, y, 128, 5);
+    }
+    ctx.restore();
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 26, 63, 19, 0, 0, Math.PI * 2);
+    ctx.stroke();
 
     // Color según cocción
     const pal = snack.cookState === 'raw'
@@ -399,24 +524,36 @@ window.BUNKER_SERVE = (() => {
         };
         drawPath(10, '#1a1412');
         drawPath(6, sObj.color);
+        drawPath(2, 'rgba(255,255,255,0.45)');
       }
     }
     ctx.restore();
   }
 
   function drawTrayAndSpike(L, tray, canServe) {
-    // Bandeja de madera estilo Papa's
+    // Bandeja de restaurante estilo Papa's con borde biselado
     const t = L.tray;
-    ctx.fillStyle = '#8b4e24';
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    roundRect(t.x + 4, t.y + 6, t.w, t.h, 18);
+    ctx.fill();
+
+    const trayGrad = ctx.createLinearGradient(t.x, t.y, t.x, t.y + t.h);
+    trayGrad.addColorStop(0, '#9a582b');
+    trayGrad.addColorStop(1, '#5c3114');
+    ctx.fillStyle = trayGrad;
     ctx.strokeStyle = '#1a1412';
     ctx.lineWidth = 3.5;
-    roundRect(t.x, t.y, t.w, t.h, 16);
+    roundRect(t.x, t.y, t.w, t.h, 18);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#6b3f21';
-    roundRect(t.x + 10, t.y + 10, t.w - 20, t.h - 20, 10);
+    // Tapete interior satinado
+    ctx.fillStyle = '#43230e';
+    ctx.strokeStyle = '#b46937';
+    ctx.lineWidth = 2;
+    roundRect(t.x + 11, t.y + 11, t.w - 22, t.h - 22, 12);
     ctx.fill();
+    ctx.stroke();
 
     drawTrayDrink(L.drinkCx, L.drinkBaseY, tray.drink);
     drawTraySnack(L.snackCx, L.snackCy, tray.snack);

@@ -441,7 +441,8 @@
       diff += Math.abs((expMap[k] || 0) - (servedMap[k] || 0));
     });
     pts += Math.max(0, 45 - diff * 0.35);
-    return Math.round(Math.min(100, pts));
+    if (served.overflow > 0) pts -= Math.min(30, Math.round(served.overflow * 1.2));
+    return Math.round(Math.max(0, Math.min(100, pts)));
   }
 
   function scoreSnack(served, expected) {

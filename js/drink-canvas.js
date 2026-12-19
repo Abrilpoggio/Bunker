@@ -246,6 +246,7 @@ window.BUNKER_DRINK = (() => {
   function drawGauge(L) {
     const g = L.gauge;
     const total = draft.layers.reduce((a, b) => a + b.amount, 0);
+    const clamped = Math.min(100, total);
 
     ctx.fillStyle = '#0f172a';
     ctx.strokeStyle = '#1a1412';
@@ -255,11 +256,12 @@ window.BUNKER_DRINK = (() => {
     ctx.stroke();
 
     // Relleno
-    if (total > 0) {
-      const fh = ((g.h - 4) * total) / 100;
+    if (clamped > 0) {
+      const fh = ((g.h - 4) * clamped) / 100;
       const grad = ctx.createLinearGradient(0, g.y + g.h, 0, g.y);
       grad.addColorStop(0, '#38bdf8');
-      grad.addColorStop(1, '#fde047');
+      grad.addColorStop(0.85, '#fde047');
+      grad.addColorStop(1, total > 100 ? '#ef4444' : '#fde047');
       ctx.fillStyle = grad;
       roundRect(g.x + 2, g.y + g.h - 2 - fh, g.w - 4, fh, 8);
       ctx.fill();
@@ -289,10 +291,10 @@ window.BUNKER_DRINK = (() => {
       });
     }
 
-    ctx.fillStyle = '#fde68a';
+    ctx.fillStyle = total > 100 ? '#f87171' : '#fde68a';
     ctx.font = '900 10px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`${total}%`, g.x + g.w / 2, g.y + g.h + 14);
+    ctx.fillText(total > 100 ? '¡REBALSE!' : `${total}%`, g.x + g.w / 2, g.y + g.h + 14);
   }
 
   function drawGlassAndLiquids(L) {
@@ -332,6 +334,27 @@ window.BUNKER_DRINK = (() => {
 
     const topY = by - glassH - stemH;
     const botY = by - stemH;
+    const total = draft.layers.reduce((a, b) => a + b.amount, 0);
+    const overflow = Math.max(0, total - 100);
+    const topColor = draft.layers.length ? liquidObj(draft.layers[draft.layers.length - 1].id).color : '#fbbf24';
+
+    // Charco en el mostrador si se rebalsó
+    if (overflow > 0) {
+      const puddleR = 24 + overflow * 1.4;
+      ctx.fillStyle = topColor;
+      ctx.strokeStyle = '#1a1412';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(cx, by + 3, puddleR, 8 + overflow * 0.12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Sombra base del vaso
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.beginPath();
+    ctx.ellipse(cx, by + 2, botW * 0.55, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
 
     // Tallo copa martini
     if (stemH > 0) {
@@ -376,10 +399,15 @@ window.BUNKER_DRINK = (() => {
     let curY = botY;
     const usableH = glassH - 8;
     let hasBeer = false;
+    let drawn = 0;
     draft.layers.forEach((layer) => {
       const liq = liquidObj(layer.id);
       if (layer.id === 'cerveza') hasBeer = true;
-      const lh = (layer.amount / 100) * usableH;
+      const room = Math.max(0, 100 - drawn);
+      const amt = Math.min(layer.amount, room);
+      drawn += amt;
+      if (amt <= 0) return;
+      const lh = (amt / 100) * usableH;
       curY -= lh;
       const grad = ctx.createLinearGradient(cx - topW / 2, 0, cx + topW / 2, 0);
       grad.addColorStop(0, shade(liq.color, 25));
@@ -439,6 +467,35 @@ window.BUNKER_DRINK = (() => {
     ctx.strokeStyle = '#1a1412';
     ctx.lineWidth = 2.6;
     ctx.stroke();
+
+    // Chorros cayendo por fuera si se rebalsa (>100%)
+    if (overflow > 0) {
+      const dripLen = Math.min(glassH - 6, 18 + overflow * 4.5 + Math.sin(timeAcc * 10) * 3);
+      ctx.strokeStyle = '#1a1412';
+      ctx.lineWidth = 8;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - topW / 2 + 4, topY + 2);
+      ctx.lineTo(cx - topW / 2 + 2, topY + dripLen);
+      ctx.moveTo(cx + topW / 2 - 4, topY + 2);
+      ctx.lineTo(cx + topW / 2 - 1, topY + dripLen * 0.8);
+      ctx.stroke();
+
+      ctx.strokeStyle = topColor;
+      ctx.lineWidth = 4.5;
+      ctx.stroke();
+
+      ctx.fillStyle = '#ef4444';
+      ctx.strokeStyle = '#1a1412';
+      ctx.lineWidth = 2.2;
+      roundRect(cx - 46, topY - 26, 92, 20, 10);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.font = '900 9.5px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('¡SE REBALSA!', cx, topY - 12);
+    }
   }
 
   function drawRightPanel(L, shakerUnlocked) {
@@ -561,8 +618,8 @@ window.BUNKER_DRINK = (() => {
 
   function pourStep(liquidId) {
     const total = draft.layers.reduce((a, b) => a + b.amount, 0);
-    if (total >= 100) return;
-    const add = Math.min(3, 100 - total);
+    if (total >= 125) return;
+    const add = Math.min(3, 125 - total);
     const last = draft.layers[draft.layers.length - 1];
     if (last && last.id === liquidId) last.amount += add;
     else draft.layers.push({ id: liquidId, amount: add });
@@ -611,10 +668,12 @@ window.BUNKER_DRINK = (() => {
       return;
     }
     if (hit(layout.sendBtn, x, y) && draft.glass && draft.layers.length > 0) {
+      const total = draft.layers.reduce((a, b) => a + b.amount, 0);
       const out = {
         glass: draft.glass,
         ice: draft.ice,
         layers: JSON.parse(JSON.stringify(draft.layers)),
+        overflow: Math.max(0, total - 100),
         shaken: draft.shakePct >= 50,
         garnish: 'none'
       };
